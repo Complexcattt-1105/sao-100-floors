@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="description" content="SAO 100 Floors 第 25 層《最初的慘劇之層》免安裝瀏覽器 3D 要塞地圖（黑磐鎮、斷風峽谷、黑鐵鐘塔）。" />
 <title>第 25 層：最初的慘劇之層 — 3D 要塞地圖</title>
 <style>
   :root {
@@ -28,6 +29,7 @@
     background: radial-gradient(circle at 50% 42%, #18202c 0%, #090d14 75%);
     display: flex; flex-direction: column; align-items: center; justify-content: center;
     gap: 14px; transition: opacity 0.45s ease, visibility 0.45s ease;
+    padding: 20px; text-align: center;
   }
   .loader.done { opacity: 0; visibility: hidden; pointer-events: none; }
   .loader-kicker { font-size: 11px; letter-spacing: 0.22em; color: var(--accent-amber); font-weight: 700; }
@@ -41,12 +43,23 @@
     background: linear-gradient(90deg, #b45309, #f59e0b, #fde68a);
     transition: width 0.2s ease;
   }
-  .loader-sub { font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+  .loader-sub { font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; max-width: 440px; line-height: 1.5; }
+
+  /* WebGL Fallback Error Box */
+  .webgl-error {
+    position: fixed; inset: 0; z-index: 60;
+    display: none; flex-direction: column; align-items: center; justify-content: center;
+    background: radial-gradient(circle at 50% 42%, #1e293b 0%, #090d14 75%);
+    padding: 24px; text-align: center; gap: 12px;
+  }
+  .webgl-error.show { display: flex; }
+  .webgl-error h1 { font-size: 20px; color: #fde68a; }
+  .webgl-error p { max-width: 420px; font-size: 13px; color: #cbd5e1; line-height: 1.6; }
 
   .hud-top {
     position: fixed; top: 14px; left: 16px; right: 16px;
     display: flex; justify-content: space-between; align-items: flex-start;
-    pointer-events: none; gap: 12px; z-index: 10;
+    pointer-events: none; gap: 12px; z-index: 10; flex-wrap: wrap;
   }
   .panel {
     background: var(--bg-panel);
@@ -111,9 +124,14 @@
     background: rgba(9, 13, 20, 0.62); padding: 4px 12px; border-radius: 999px;
     border: 1px solid rgba(148, 163, 184, 0.18); pointer-events: none; z-index: 8;
   }
-  @media (max-width: 820px) {
-    .hud-left { width: 175px; }
-    .hud-right { width: 205px; }
+  @media (max-width: 720px) {
+    .hud-top { top: 8px; left: 8px; right: 8px; gap: 6px; }
+    .panel { padding: 7px 10px; }
+    .title-main { font-size: 14px; }
+    .title-sub { display: none; }
+    .hud-left { left: 8px; right: 8px; bottom: 8px; width: auto; max-height: 22vh; }
+    .node-list { grid-template-columns: repeat(2, 1fr); }
+    .hud-right { display: none; }
     .hint-bar { display: none; }
   }
 </style>
@@ -123,7 +141,13 @@
   <div class="loader-kicker">AINCRAD · ACT III · FLOOR 025</div>
   <div class="loader-title">黑石要塞地圖載入中</div>
   <div class="loader-bar"><div class="loader-fill" id="loaderFill"></div></div>
-  <div class="loader-sub" id="loaderSub">準備載入 9 組 3D 模型與 PBR 材質…</div>
+  <div class="loader-sub" id="loaderSub">準備漸進式載入 9 組 3D 模型與 PBR 材質…</div>
+</div>
+
+<div class="webgl-error" id="webglError">
+  <h1>無法啟動 3D 畫面（不支援 WebGL）</h1>
+  <p>你的瀏覽器或裝置目前無法建立 WebGL 繪圖環境，因此無法載入第 25 層的 3D 要塞地圖。</p>
+  <p>請確認已開啟「硬體加速」，或改用最新版的 Chrome、Edge、Firefox 或 Safari 再重新整理頁面。</p>
 </div>
 
 <canvas id="scene"></canvas>
@@ -199,6 +223,39 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 
+const loaderEl = document.getElementById('loader');
+const loaderFill = document.getElementById('loaderFill');
+const loaderSub = document.getElementById('loaderSub');
+const assetStatusEl = document.getElementById('assetStatus');
+const webglErrorEl = document.getElementById('webglError');
+const prefersReducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function showWebGLError() {
+  loaderEl.classList.add('done');
+  webglErrorEl.classList.add('show');
+}
+
+const canvas = document.getElementById('scene');
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+} catch {
+  showWebGLError();
+  throw new Error('WebGL initialization failed');
+}
+if (!renderer || !renderer.getContext()) {
+  showWebGLError();
+  throw new Error('WebGL context unavailable');
+}
+
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.08;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+
 const SPATIAL_NODES = [
   { id: 'overview', name: '全境俯瞰', tag: 'OVERVIEW', pos: [48, 32, 58], target: [0, 4.5, -4], kicker: '第 25 層全境觀測', desc: '直徑 7.6 km 的第三幕轉折核心。下方為黑磐鎮火盆暖光與轉移門拱門，中央是斷風峽谷機械風標，遠景 22m 黑鐵鐘塔與貫穿頂層的巨型鉚接鋼樑桁架直抵第 26 層底盤。', chips: ['Ø 7.6 km', '鋼鐵可見度 25%', 'Act 3'] },
   { id: 'bastion', name: '黑磐鎮（主城）', tag: '加爾文', pos: [11, 8.8, 41], target: [-1, 3.0, 24], kicker: '安全區主城 · NPC：鐵匠・加爾文', desc: '粗鑿玄武岩條石與鑄鐵防風火盆構築的要塞主城。鍛造工坊持續處理黑岩鋼與銀紋合金，轉移門拱門鎮守廣場南端。', chips: ['旅店 520 Col', '鍛造工坊', '84 BPM C小調'] },
@@ -207,7 +264,7 @@ const SPATIAL_NODES = [
   { id: 'moor', name: '鐵雨荒原', tag: 'FIELD', pos: [-28, 10.2, -2], target: [-16, 2.0, -6], kicker: '野外生態區 · Lv.39–42', desc: '散落碎石、苔岩與玄武岩柱群的泥濘荒原，棲息黑岩甲蟲與會借暴雨聲包抄的鐵鬃荒原狼群。', chips: ['泥濘濕岩', 'Lv.39–42', '野生怪物區'] },
   { id: 'gorge', name: '斷風峽谷', tag: 'CHOKE', pos: [12, 10.5, -2], target: [0, 3.2, -10], kicker: '主幹道隘口 · NW 強風帶', desc: '兩側高聳玄武岩壁夾出狹窄通道，機械風標持續測報陣風強度。突發暴雨時風速可飆升至 NW 14.0 m/s。', chips: ['風速 4.5–14 m/s', '濕滑岩石', '隘口戰場'] },
   { id: 'spire', name: '黑鐵鐘塔迷宮', tag: 'DUNGEON', pos: [24, 17.5, -22], target: [0, 10.0, -34], kicker: '攻略迷宮 · 地標高度 22 m', desc: '高聳的玄武岩與黑鐵鉚接鐘塔，內部結構嚴密，是第 25 層最遠距離的視覺錨點。', chips: ['迷宮地標', '鉚接黑鐵', 'bgm-requiem'] },
-  { id: 'boss', name: '鐵壁暴君大廳', tag: 'BOSS 6 HP', pos: [0, 13.5, -58], target: [0, 4.0, -34], kicker: '守層 Boss 區 · Ø 80 m 圓形競技場', desc: '建議 48 人聯軍攻略。阿爾卡斯擁有 6 條 HP，所有高傷害殺招皆具 ≥ 0.8s 視覺與蒸汽哨音效前搖。', chips: ['48 人聯軍', 'LA 大徽章盾', '≥ 0.8s 前搖'] },
+  { id: 'boss', name: '鐵壁暴君大廳', tag: 'BOSS 6 HP', pos: [-26, 17.5, -16], target: [0, 7.0, -34], kicker: '守層 Boss 區 · Ø 80 m 圓形競技場', desc: '建議 48 人聯軍攻略。從競技場側前方俯瞰整圈石板陣地與聳立的黑鐵鐘塔。', chips: ['48 人聯軍', 'LA 大徽章盾', '≥ 0.8s 前搖'] },
   { id: 'catwalk', name: '外緣鐵橋夾層', tag: 'SECRET', pos: [-44, 23.0, -30], target: [-18, 11.0, -22], kicker: '高空隱藏觀測點', desc: '懸掛在斷崖外側的檢修通道，仰望可直視貫穿天際的第 26 層鋼鐵支撐桁架與暴風雲層。', chips: ['隱藏路徑', '高空視角', '鋼樑陰影'] }
 ];
 
@@ -217,16 +274,6 @@ const WEATHER_PRESETS = {
   light_rain: { label: 'NW 5.5 m/s', env: '86% · 12.0°C', fogColor: 0x18202b, fogDensity: 0.0122, hemiSky: 0x7b90a8, hemiGround: 0x1a1a1d, hemiInt: 0.96, sunColor: 0xb6c4d4, sunInt: 1.32, rainOpacity: 0.30, rainSpeed: 1.0, windX: -0.18, skyBright: 0.58, cobRough: 0.38 },
   clear_cold: { label: 'NW 4.5 m/s', env: '58% · 6.0°C', fogColor: 0x283546, fogDensity: 0.0068, hemiSky: 0xb4cbe3, hemiGround: 0x2d2926, hemiInt: 1.2, sunColor: 0xf8fafc, sunInt: 2.1, rainOpacity: 0.0, rainSpeed: 0, windX: -0.02, skyBright: 0.94, cobRough: 0.68 }
 };
-
-const canvas = document.getElementById('scene');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.08;
-renderer.outputColorSpace = THREE.SRGBColorSpace;
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x1b232e);
@@ -249,10 +296,10 @@ scene.add(hemiLight);
 const sunLight = new THREE.DirectionalLight(0xcbd5e1, 1.55);
 sunLight.position.set(-42, 68, 38);
 sunLight.castShadow = true;
-sunLight.shadow.mapSize.set(2048, 2048);
+sunLight.shadow.mapSize.set(1024, 1024);
 sunLight.shadow.camera.near = 10;
-sunLight.shadow.camera.far = 195;
-const d = 64;
+sunLight.shadow.camera.far = 185;
+const d = 58;
 sunLight.shadow.camera.left = -d;
 sunLight.shadow.camera.right = d;
 sunLight.shadow.camera.top = d;
@@ -266,10 +313,6 @@ scene.add(rimLight);
 
 const totalAssets = 9 + 13;
 let loadedCount = 0, modelsLoaded = 0, texturesLoaded = 0;
-const loaderEl = document.getElementById('loader');
-const loaderFill = document.getElementById('loaderFill');
-const loaderSub = document.getElementById('loaderSub');
-const assetStatusEl = document.getElementById('assetStatus');
 
 function tickProgress(label) {
   loadedCount++;
@@ -277,13 +320,13 @@ function tickProgress(label) {
   loaderFill.style.width = `${pct}%`;
   loaderSub.textContent = `${label}（模型 ${modelsLoaded}/9 · 貼圖 ${texturesLoaded}/13）`;
   assetStatusEl.textContent = `模型 ${modelsLoaded}/9 · 貼圖 ${texturesLoaded}/13`;
-  if (modelsLoaded === 9 && texturesLoaded >= 1) assetStatusEl.classList.add('ok');
-}
-function finishLoader() {
-  loaderEl.classList.add('done');
-  if (modelsLoaded < 9) {
-    assetStatusEl.classList.add('warn');
-    assetStatusEl.textContent = `預覽模式（模型 ${modelsLoaded}/9 · 貼圖 ${texturesLoaded}/13）`;
+  if (modelsLoaded === 9 && texturesLoaded >= 1) {
+    assetStatusEl.classList.add('ok');
+    assetStatusEl.classList.remove('warn');
+  }
+  // Progressive reveal: hide overlay as soon as the first model or textures arrive
+  if (modelsLoaded >= 1 || loadedCount >= 14) {
+    loaderEl.classList.add('done');
   }
 }
 
@@ -299,21 +342,19 @@ function loadTex(file, isColor = false, repeatX = 1, repeatY = 1) {
         t.wrapS = THREE.RepeatWrapping;
         t.wrapT = THREE.RepeatWrapping;
         t.repeat.set(repeatX, repeatY);
-        t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+        t.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
         t.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
         texturesLoaded++;
         tickProgress(`已載入貼圖 ${file}`);
         resolve(t);
       },
       undefined,
-      () => { tickProgress(`未找到貼圖 ${file}`); resolve(null); }
+      () => { tickProgress(`略過貼圖 ${file}`); resolve(null); }
     );
   });
 }
 
-let skyEnvMesh = null;
-let cobMat = null;
-let bossTopMat = null;
+let skyEnvMesh = null, cobMat = null, bossTopMat = null;
 
 async function setupEnvironmentAndTerrain() {
   const skyTex = await loadTex('overcast_soil_puresky.webp', true, 1, 1);
@@ -349,13 +390,11 @@ async function setupEnvironmentAndTerrain() {
     loadTex('rock_wall_16_rough.webp', false, 10, 1.5),
   ]);
 
-  // Continuous terrain with raised outer mountain rim so horizon melts cleanly into fog
-  const groundGeo = new THREE.PlaneGeometry(290, 290, 88, 88);
+  const groundGeo = new THREE.PlaneGeometry(290, 290, 72, 72);
   groundGeo.rotateX(-Math.PI / 2);
   const posAttr = groundGeo.attributes.position;
   for (let i = 0; i < posAttr.count; i++) {
-    const x = posAttr.getX(i);
-    const z = posAttr.getZ(i);
+    const x = posAttr.getX(i), z = posAttr.getZ(i);
     const inTown = Math.abs(x) < 20 && z > 10 && z < 39;
     const inRoad = Math.abs(x) < 7.5 && z > -24 && z <= 12;
     const inBoss = Math.hypot(x, z + 34) < 20.5;
@@ -370,128 +409,98 @@ async function setupEnvironmentAndTerrain() {
   }
   groundGeo.computeVertexNormals();
 
-  const groundMat = new THREE.MeshStandardMaterial({
+  const ground = new THREE.Mesh(groundGeo, new THREE.MeshStandardMaterial({
     color: mudDiff ? 0xc2cbd6 : 0x262b33,
     map: mudDiff || null, normalMap: mudNor || null, normalScale: new THREE.Vector2(1.25, 1.25),
     roughnessMap: mudRough || null, roughness: 0.80, metalness: 0.08
-  });
-  const ground = new THREE.Mesh(groundGeo, groundMat);
+  }));
   ground.receiveShadow = true;
   scene.add(ground);
 
-  // Subtle rocky outer ring blended into terrain edge
-  const skirtMat = new THREE.MeshStandardMaterial({
+  const skirtGeo = new THREE.RingGeometry(64, 150, 48, 1);
+  skirtGeo.rotateX(-Math.PI / 2);
+  const skirt = new THREE.Mesh(skirtGeo, new THREE.MeshStandardMaterial({
     color: rockDiff ? 0x8e98a6 : 0x1e242c,
     map: rockDiff || null, normalMap: rockNor || null, roughnessMap: rockRough || null,
     roughness: 0.92, metalness: 0.04
-  });
-  const skirtGeo = new THREE.RingGeometry(64, 150, 56, 2);
-  skirtGeo.rotateX(-Math.PI / 2);
-  const skirt = new THREE.Mesh(skirtGeo, skirtMat);
+  }));
   skirt.position.y = -0.35;
   scene.add(skirt);
 
-  // Wet Cobblestone Plaza & Causeway Road (seated low into terrain with curb edging)
+  // Lightweight procedural distant mountain silhouettes (replaces 16x 30k-tri clones!)
+  const peakGeo = new THREE.ConeGeometry(16, 26, 6);
+  const peakMat = new THREE.MeshStandardMaterial({ color: 0x1c232d, roughness: 0.95, metalness: 0.05 });
+  const peaks = new THREE.InstancedMesh(peakGeo, peakMat, 18);
+  const dummy = new THREE.Object3D();
+  for (let i = 0; i < 18; i++) {
+    const a = (i / 18) * Math.PI * 2;
+    const rad = 86 + (i % 3) * 11;
+    dummy.position.set(Math.cos(a) * rad, 8 + (i % 4) * 2.5, Math.sin(a) * rad);
+    dummy.rotation.set(0, a * 1.7, 0);
+    dummy.scale.set(1.2 + (i % 3) * 0.45, 0.9 + (i % 4) * 0.35, 1.1 + (i % 2) * 0.5);
+    dummy.updateMatrix();
+    peaks.setMatrixAt(i, dummy.matrix);
+  }
+  peaks.instanceMatrix.needsUpdate = true;
+  scene.add(peaks);
+
   cobMat = new THREE.MeshStandardMaterial({
     color: cobDiff ? 0xcbd2da : 0x333942,
     map: cobDiff || null, normalMap: cobNor || null, normalScale: new THREE.Vector2(1.4, 1.4),
     roughnessMap: cobRough || null, roughness: 0.52, metalness: 0.16
   });
   const plaza = new THREE.Mesh(new THREE.BoxGeometry(36, 0.24, 26), cobMat);
-  plaza.position.set(0, -0.02, 24);
-  plaza.receiveShadow = true;
-  scene.add(plaza);
+  plaza.position.set(0, -0.02, 24); plaza.receiveShadow = true; scene.add(plaza);
 
   const road = new THREE.Mesh(new THREE.BoxGeometry(10, 0.20, 44), cobMat);
-  road.position.set(0, -0.03, -4);
-  road.receiveShadow = true;
-  scene.add(road);
+  road.position.set(0, -0.03, -4); road.receiveShadow = true; scene.add(road);
 
   const wallMat = new THREE.MeshStandardMaterial({
     color: wallDiff ? 0xb4bdc9 : 0x2a313b,
     map: wallDiff || null, normalMap: wallNor || null, roughnessMap: wallRough || null,
     roughness: 0.68, metalness: 0.18
   });
-
-  // Stone curbs along the causeway road so edges feel built-in instead of floating rectangles
   for (const side of [-1, 1]) {
     const curb = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.36, 44), wallMat);
-    curb.position.set(side * 5.2, 0.06, -4);
-    curb.castShadow = true;
-    curb.receiveShadow = true;
-    scene.add(curb);
-
+    curb.position.set(side * 5.2, 0.06, -4); curb.receiveShadow = true; scene.add(curb);
     const rw = new THREE.Mesh(new THREE.BoxGeometry(2.2, 4.2, 26), wallMat);
-    rw.position.set(side * 18.8, 2.0, 24);
-    rw.castShadow = true;
-    rw.receiveShadow = true;
-    scene.add(rw);
+    rw.position.set(side * 18.8, 2.0, 24); rw.castShadow = true; rw.receiveShadow = true; scene.add(rw);
   }
 
-  // Boss Chamber Circular Plinth — multi-material fix! Cobblestone top + Masonry side wall
   bossTopMat = new THREE.MeshStandardMaterial({
     color: cobDiff ? 0xbcc5cf : 0x2f353f,
     map: cobDiff || null, normalMap: cobNor || null, normalScale: new THREE.Vector2(1.45, 1.45),
     roughnessMap: cobRough || null, roughness: 0.50, metalness: 0.18
   });
-  const bossPlinth = new THREE.Mesh(
-    new THREE.CylinderGeometry(19, 21.2, 1.0, 56),
-    [wallMat, bossTopMat, wallMat]
-  );
-  bossPlinth.position.set(0, 0.12, -34);
-  bossPlinth.receiveShadow = true;
-  scene.add(bossPlinth);
+  const bossPlinth = new THREE.Mesh(new THREE.CylinderGeometry(19, 21.2, 1.0, 48), [wallMat, bossTopMat, wallMat]);
+  bossPlinth.position.set(0, 0.12, -34); bossPlinth.receiveShadow = true; scene.add(bossPlinth);
 }
 
-// =========================================================
-// 2. Upgraded Steel Lattice Truss Pillars (Floor 26 Supports)
-// =========================================================
+// Upgraded Steel Lattice Truss Pillars (Instanced geometry for minimal draw calls)
 const steelMat = new THREE.MeshStandardMaterial({ color: 0x27303c, roughness: 0.56, metalness: 0.76 });
-
-function buildSteelTrussPillar(x, z, rotY = 0) {
+const pillarCoords = [[-64, -58, 0.35], [66, -54, -0.4], [-74, 34, 0.6], [72, 36, -0.55]];
+const beamParts = [];
+for (const [px, pz, rotY] of pillarCoords) {
+  const half = 2.8, h = 115;
   const g = new THREE.Group();
-  const h = 115;
-  const half = 2.8;
-  // 4 corner vertical I-beams
-  const corners = [[-half, -half], [half, -half], [-half, half], [half, half]];
-  corners.forEach(([cx, cz]) => {
+  [[-half, -half], [half, -half], [-half, half], [half, half]].forEach(([cx, cz]) => {
     const col = new THREE.Mesh(new THREE.BoxGeometry(1.15, h, 1.15), steelMat);
-    col.position.set(cx, h / 2, cz);
-    g.add(col);
+    col.position.set(cx, h / 2, cz); g.add(col);
   });
-  // Horizontal collars every 10m + diagonal X-bracing hints
-  for (let y = 8; y < h; y += 11) {
-    const collarX1 = new THREE.Mesh(new THREE.BoxGeometry(half * 2 + 1.2, 0.75, 0.75), steelMat);
-    collarX1.position.set(0, y, half);
-    const collarX2 = collarX1.clone(); collarX2.position.z = -half;
-    const collarZ1 = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.75, half * 2 + 1.2), steelMat);
-    collarZ1.position.set(half, y, 0);
-    const collarZ2 = collarZ1.clone(); collarZ2.position.x = -half;
-    g.add(collarX1, collarX2, collarZ1, collarZ2);
-
-    const brace = new THREE.Mesh(new THREE.BoxGeometry(half * 2.5, 0.48, 0.48), steelMat);
-    brace.position.set(0, y + 5.5, half);
-    brace.rotation.z = 0.78;
-    const braceBack = brace.clone(); braceBack.position.z = -half; braceBack.rotation.z = -0.78;
-    g.add(brace, braceBack);
+  for (let y = 12; y < h; y += 16) {
+    const c1 = new THREE.Mesh(new THREE.BoxGeometry(half * 2 + 1.2, 0.75, 0.75), steelMat); c1.position.set(0, y, half);
+    const c2 = c1.clone(); c2.position.z = -half;
+    const b1 = new THREE.Mesh(new THREE.BoxGeometry(half * 2.5, 0.5, 0.5), steelMat); b1.position.set(0, y + 7, half); b1.rotation.z = 0.78;
+    const b2 = b1.clone(); b2.position.z = -half; b2.rotation.z = -0.78;
+    g.add(c1, c2, b1, b2);
   }
-  g.position.set(x, -1, z);
-  g.rotation.y = rotY;
-  scene.add(g);
+  g.position.set(px, -1, pz); g.rotation.y = rotY; scene.add(g);
 }
-
-buildSteelTrussPillar(-64, -58, 0.35);
-buildSteelTrussPillar(66, -54, -0.4);
-buildSteelTrussPillar(-74, 34, 0.6);
-buildSteelTrussPillar(72, 36, -0.55);
-
 const overheadBeam = new THREE.Mesh(new THREE.BoxGeometry(190, 3.8, 5.6), steelMat);
-overheadBeam.position.set(0, 76, -24);
-overheadBeam.rotation.y = 0.22;
-scene.add(overheadBeam);
+overheadBeam.position.set(0, 76, -24); overheadBeam.rotation.y = 0.22; scene.add(overheadBeam);
 
 // =========================================================
-// 3. Load 9 Draco .glb Models + Organic Placement
+// Progressive InstancedMesh Loader (places each GLB ASAP!)
 // =========================================================
 const dracoLoader = new DRACOLoader();
 dracoLoader.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.6/');
@@ -499,159 +508,157 @@ const gltfLoader = new GLTFLoader();
 gltfLoader.setDRACOLoader(dracoLoader);
 
 const fireLights = [];
-const MODEL_FILES = [
-  'medieval_bell_tower.glb', 'medieval_fortress_gate.glb', 'medieval_blacksmith_house.glb',
-  'medieval_townhouse.glb', 'medieval_stone_house.glb', 'basalt_rock_massif.glb',
-  'basalt_rock_formation.glb', 'steampunk_weathervane.glb', 'medieval_iron_brazier.glb'
-];
-
-function makeFallback(name) {
-  const g = new THREE.Group();
-  const m = new THREE.MeshStandardMaterial({ color: 0x3b424c, roughness: 0.85, metalness: 0.12 });
-  const h = name.includes('bell_tower') ? 22 : name.includes('gate') ? 12 : name.includes('blacksmith') ? 8.5 : name.includes('townhouse') ? 9.5 : 5;
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(4, h, 4), m);
-  mesh.position.y = h / 2;
-  g.add(mesh);
-  return g;
+function addBrazierFire(x, y, z) {
+  const ember = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 8), new THREE.MeshBasicMaterial({ color: 0xff8c24 }));
+  ember.position.set(x, y + 1.28, z); scene.add(ember);
+  const pt = new THREE.PointLight(0xff7b1a, 9.2, 18, 1.75);
+  pt.position.set(x, y + 1.85, z); scene.add(pt);
+  fireLights.push({ light: pt, base: 9.2, phase: Math.random() * Math.PI * 2 });
 }
 
-function loadModel(file) {
-  return new Promise((resolve) => {
+// Convert any multi-mesh GLTF scene into batched InstancedMeshes (massive draw call drop!)
+function placeInstanced(root, transforms, castShadow = true) {
+  const meshList = [];
+  root.updateMatrixWorld(true);
+  root.traverse((obj) => {
+    if (obj.isMesh && obj.geometry && obj.material) {
+      meshList.push({ geo: obj.geometry, mat: obj.material, local: obj.matrixWorld.clone() });
+    }
+  });
+  const dummy = new THREE.Object3D();
+  const finalMat = new THREE.Matrix4();
+  meshList.forEach(({ geo, mat, local }) => {
+    mat.envMapIntensity = 0.92;
+    const im = new THREE.InstancedMesh(geo, mat, transforms.length);
+    im.castShadow = castShadow;
+    im.receiveShadow = true;
+    transforms.forEach((tr, i) => {
+      dummy.position.set(tr.x, tr.y, tr.z);
+      dummy.rotation.set(0, tr.r || 0, 0);
+      dummy.scale.set(tr.sx ?? tr.s ?? 1, tr.sy ?? tr.s ?? 1, tr.sz ?? tr.s ?? 1);
+      dummy.updateMatrix();
+      finalMat.multiplyMatrices(dummy.matrix, local);
+      im.setMatrixAt(i, finalMat);
+    });
+    im.instanceMatrix.needsUpdate = true;
+    scene.add(im);
+  });
+}
+
+const PLACEMENT_SPEC = [
+  {
+    file: 'medieval_bell_tower.glb', castShadow: true,
+    items: [{ x: 0, y: 0.52, z: -34, r: 0, s: 1.0 }]
+  },
+  {
+    file: 'medieval_fortress_gate.glb', castShadow: true,
+    items: [{ x: 0, y: 0.08, z: 35.5, r: 0, s: 1.02 }]
+  },
+  {
+    file: 'medieval_blacksmith_house.glb', castShadow: true,
+    items: [{ x: -9.8, y: 0.1, z: 23.5, r: Math.PI * 0.42, s: 1.0 }],
+    onReady: () => {
+      const forgeLight = new THREE.PointLight(0xff6b1a, 18, 24, 1.55);
+      forgeLight.position.set(-5.6, 2.2, 23.5);
+      scene.add(forgeLight);
+      fireLights.push({ light: forgeLight, base: 18, phase: 0.7 });
+    }
+  },
+  {
+    file: 'medieval_townhouse.glb', castShadow: true,
+    items: [
+      { x: 10.8, y: 0.1, z: 26.5, r: -Math.PI * 0.5, s: 0.96 },
+      { x: 11.0, y: 0.1, z: 17.0, r: -Math.PI * 0.5, s: 1.04 }
+    ]
+  },
+  {
+    file: 'medieval_stone_house.glb', castShadow: true,
+    items: [
+      { x: -11.5, y: 0.1, z: 16.0, r: Math.PI * 0.48, s: 1.0 },
+      { x: -12.0, y: 0.1, z: 31.2, r: Math.PI * 0.35, s: 0.92 },
+      { x: 10.5, y: 0.0, z: 6.2, r: -Math.PI * 0.72, s: 0.95 },
+      { x: -25.0, y: 0.0, z: 14.5, r: Math.PI * 0.2, s: 1.05 },
+      { x: -21.5, y: 0.0, z: 18.8, r: Math.PI * 0.85, s: 0.85 }
+    ]
+  },
+  {
+    file: 'steampunk_weathervane.glb', castShadow: true,
+    items: [
+      { x: 7.2, y: 0.0, z: 9.2, r: 0.35, s: 1.05 },
+      { x: -6.8, y: 0.0, z: -6.5, r: -0.4, s: 1.0 },
+      { x: 6.8, y: 0.0, z: -13.5, r: 0.2, s: 1.0 }
+    ]
+  },
+  {
+    file: 'medieval_iron_brazier.glb', castShadow: false,
+    items: [
+      { x: -4.8, y: 0.1, z: 30.8, r: 0.4 }, { x: 4.8, y: 0.1, z: 30.8, r: 1.2 },
+      { x: -4.8, y: 0.1, z: 22.5, r: 2.1 }, { x: 4.8, y: 0.1, z: 22.5, r: 0.9 },
+      { x: -4.6, y: 0.08, z: 12.2, r: 1.7 }, { x: 4.6, y: 0.08, z: 12.2, r: 2.8 },
+      { x: -5.0, y: 0.05, z: -2.5, r: 0.2 }, { x: 5.0, y: 0.05, z: -2.5, r: 1.5 },
+      { x: -5.6, y: 0.05, z: -17.5, r: 2.5 }, { x: 5.6, y: 0.05, z: -17.5, r: 0.6 },
+      { x: -12.5, y: 0.62, z: -24.5, r: 1.1 }, { x: 12.5, y: 0.62, z: -24.5, r: 2.2 },
+      { x: -20.5, y: 0.0, z: 12.5, r: 0.8 }
+    ],
+    onReady: (items) => items.forEach(({ x, y, z }) => addBrazierFire(x, y, z))
+  },
+  {
+    // Distant rock massifs do NOT cast shadows -> huge perf boost!
+    file: 'basalt_rock_massif.glb', castShadow: false,
+    items: [
+      { x: -12.8, y: -0.8, z: 37.2, r: 0.65, sx: 1.25, sy: 1.08, sz: 1.05 },
+      { x: 13.0, y: -0.8, z: 37.0, r: 2.35, sx: 1.22, sy: 1.02, sz: 1.1 },
+      { x: -18.5, y: -0.6, z: -5, r: 0.4, sx: 1.25, sy: 1.1, sz: 1.0 },
+      { x: 18.2, y: -0.5, z: -6, r: 2.2, sx: 1.05, sy: 1.18, sz: 1.2 },
+      { x: -20.5, y: -0.7, z: -16, r: 1.6, sx: 1.38, sy: 1.25, sz: 1.1 },
+      { x: 20.2, y: -0.7, z: -17, r: 3.8, sx: 1.22, sy: 1.3, sz: 1.15 },
+      { x: -34, y: -0.8, z: 18, r: 0.9, sx: 1.45, sy: 1.35, sz: 1.2 },
+      { x: 32, y: -0.6, z: 22, r: 1.1, sx: 1.32, sy: 1.18, sz: 1.15 },
+      { x: -32, y: -0.9, z: -40, r: 0.3, sx: 1.55, sy: 1.5, sz: 1.3 },
+      { x: 32, y: -0.9, z: -40, r: 2.9, sx: 1.5, sy: 1.45, sz: 1.35 },
+      { x: 0, y: -1.2, z: -62, r: 1.5, sx: 1.85, sy: 1.65, sz: 1.4 }
+    ]
+  },
+  {
+    file: 'basalt_rock_formation.glb', castShadow: false,
+    items: [
+      { x: -13.5, y: -0.35, z: -2, r: 0.2, sx: 1.0, sy: 0.88, sz: 1.1 },
+      { x: -16.5, y: -0.5, z: -10, r: 1.4, sx: 1.15, sy: 1.2, sz: 0.95 },
+      { x: -10.6, y: -0.4, z: -12, r: 2.8, sx: 0.85, sy: 0.78, sz: 0.9 },
+      { x: 12.5, y: -0.3, z: -1, r: 0.9, sx: 0.95, sy: 1.05, sz: 0.85 },
+      { x: 14.5, y: -0.45, z: -10, r: 3.3, sx: 1.12, sy: 0.92, sz: 1.05 },
+      { x: -26, y: -0.6, z: -8, r: 1.9, sx: 1.3, sy: 1.18, sz: 1.0 },
+      { x: 24, y: -0.5, z: 4, r: 2.4, sx: 1.22, sy: 1.1, sz: 0.95 },
+      { x: -15, y: -0.3, z: -25, r: 1.7, sx: 1.02, sy: 0.9, sz: 1.08 },
+      { x: 16, y: -0.35, z: -25, r: 0.3, sx: 1.08, sy: 1.02, sz: 0.92 },
+      { x: -6.6, y: -0.85, z: 6.2, r: 0.8, sx: 0.55, sy: 0.38, sz: 0.55 },
+      { x: 6.7, y: -0.85, z: 1.4, r: 2.1, sx: 0.52, sy: 0.34, sz: 0.6 },
+      { x: -6.9, y: -0.85, z: -14.2, r: 1.5, sx: 0.58, sy: 0.42, sz: 0.52 },
+      { x: 6.8, y: -0.85, z: -8.8, r: 3.2, sx: 0.5, sy: 0.35, sz: 0.55 }
+    ]
+  }
+];
+
+function startProgressiveModelLoading() {
+  PLACEMENT_SPEC.forEach((spec) => {
     gltfLoader.load(
-      `./assets/models/${file}`,
+      `./assets/models/${spec.file}`,
       (gltf) => {
-        const root = gltf.scene;
-        root.traverse((obj) => {
-          if (obj.isMesh) {
-            obj.castShadow = true;
-            obj.receiveShadow = true;
-            if (obj.material) obj.material.envMapIntensity = 0.92;
-          }
-        });
+        placeInstanced(gltf.scene, spec.items, spec.castShadow);
+        if (spec.onReady) spec.onReady(spec.items);
         modelsLoaded++;
-        tickProgress(`已載入模型 ${file}`);
-        resolve(root);
+        tickProgress(`已放上場景：${spec.file}`);
       },
       undefined,
-      () => { tickProgress(`未找到模型 ${file}`); resolve(makeFallback(file)); }
+      () => {
+        tickProgress(`略過失敗模型：${spec.file}`);
+      }
     );
   });
 }
 
-function placeClone(proto, x, y, z, rotY = 0, sx = 1, sy = sx, sz = sx) {
-  const c = proto.clone(true);
-  c.position.set(x, y, z);
-  c.rotation.y = rotY;
-  c.scale.set(sx, sy, sz);
-  scene.add(c);
-  return c;
-}
-
-function addBrazierFire(x, y, z) {
-  const ember = new THREE.Mesh(
-    new THREE.SphereGeometry(0.24, 10, 10),
-    new THREE.MeshBasicMaterial({ color: 0xff8c24 })
-  );
-  ember.position.set(x, y + 1.28, z);
-  scene.add(ember);
-
-  const pt = new THREE.PointLight(0xff7b1a, 9.2, 18, 1.75);
-  pt.position.set(x, y + 1.85, z);
-  scene.add(pt);
-  fireLights.push({ light: pt, base: 9.2, phase: Math.random() * Math.PI * 2 });
-}
-
-async function populateWorld() {
-  const [
-    bellTower, fortressGate, blacksmith, townhouse,
-    stoneHouse, rockMassif, rockFormation, weathervane, brazier
-  ] = await Promise.all(MODEL_FILES.map(loadModel));
-
-  // Landmark: Black Iron Bell Tower (22m)
-  placeClone(bellTower, 0, 0.52, -34, 0, 1.0);
-
-  // Main Town: Teleport Gate Archway + flanking basalt bastion cliffs
-  placeClone(fortressGate, 0, 0.08, 35.5, 0, 1.02);
-  placeClone(rockMassif, -12.8, -0.8, 37.2, 0.65, 1.25, 1.08, 1.05);
-  placeClone(rockMassif, 13.0, -0.8, 37.0, 2.35, 1.22, 1.02, 1.1);
-
-  // Main Town: Garvin's Forge Workshop
-  placeClone(blacksmith, -9.8, 0.1, 23.5, Math.PI * 0.42, 1.0);
-  const forgeLight = new THREE.PointLight(0xff6b1a, 18, 24, 1.55);
-  forgeLight.position.set(-5.6, 2.2, 23.5);
-  scene.add(forgeLight);
-  fireLights.push({ light: forgeLight, base: 18, phase: 0.7 });
-
-  // Main Town: Townhouses & Stone Houses
-  placeClone(townhouse, 10.8, 0.1, 26.5, -Math.PI * 0.5, 0.96);
-  placeClone(townhouse, 11.0, 0.1, 17.0, -Math.PI * 0.5, 1.04);
-  placeClone(stoneHouse, -11.5, 0.1, 16.0, Math.PI * 0.48, 1.0);
-  placeClone(stoneHouse, -12.0, 0.1, 31.2, Math.PI * 0.35, 0.92);
-
-  // Ashwedge Outpost & Windbreak Gorge Weathervanes
-  placeClone(stoneHouse, 10.5, 0.0, 6.2, -Math.PI * 0.72, 0.95);
-  placeClone(weathervane, 7.2, 0.0, 9.2, 0.35, 1.05);
-  placeClone(weathervane, -6.8, 0.0, -6.5, -0.4, 1.0);
-  placeClone(weathervane, 6.8, 0.0, -13.5, 0.2, 1.0);
-
-  // Quarry Camp
-  placeClone(stoneHouse, -25.0, 0.0, 14.5, Math.PI * 0.2, 1.05);
-  placeClone(stoneHouse, -21.5, 0.0, 18.8, Math.PI * 0.85, 0.85);
-
-  // Cast-iron Braziers
-  const brazierCoords = [
-    [-4.8, 0.1, 30.8], [4.8, 0.1, 30.8],
-    [-4.8, 0.1, 22.5], [4.8, 0.1, 22.5],
-    [-4.6, 0.08, 12.2], [4.6, 0.08, 12.2],
-    [-5.0, 0.05, -2.5], [5.0, 0.05, -2.5],
-    [-5.6, 0.05, -17.5], [5.6, 0.05, -17.5],
-    [-12.5, 0.62, -24.5], [12.5, 0.62, -24.5],
-    [-20.5, 0.0, 12.5]
-  ];
-  brazierCoords.forEach(([x, y, z]) => {
-    placeClone(brazier, x, y, z, Math.random() * Math.PI * 2, 1.0);
-    addBrazierFire(x, y, z);
-  });
-
-  // Organic varied Basalt Massifs (non-uniform scales + slight sinking)
-  const massifPlacements = [
-    [-18.5, -0.6, -5, 0.4, 1.25, 1.1, 1.0],
-    [18.2, -0.5, -6, 2.2, 1.05, 1.18, 1.2],
-    [-20.5, -0.7, -16, 1.6, 1.38, 1.25, 1.1],
-    [20.2, -0.7, -17, 3.8, 1.22, 1.3, 1.15],
-    [-34, -0.8, 18, 0.9, 1.45, 1.35, 1.2],
-    [-36, -0.7, 6, 2.7, 1.25, 1.1, 1.3],
-    [32, -0.6, 22, 1.1, 1.32, 1.18, 1.15],
-    [-32, -0.9, -40, 0.3, 1.55, 1.5, 1.3],
-    [32, -0.9, -40, 2.9, 1.5, 1.45, 1.35],
-    [0, -1.2, -62, 1.5, 1.85, 1.65, 1.4]
-  ];
-  massifPlacements.forEach(([x, y, z, r, sx, sy, sz]) => placeClone(rockMassif, x, y, z, r, sx, sy, sz));
-
-  // Distant mountain horizon silhouettes to erase flat edge
-  for (let i = 0; i < 16; i++) {
-    const a = (i / 16) * Math.PI * 2;
-    const rad = 82 + (i % 3) * 10;
-    placeClone(rockMassif, Math.cos(a) * rad, -2.2, Math.sin(a) * rad, a + 0.7, 2.6 + (i % 2) * 0.8, 2.1 + (i % 3) * 0.65, 2.2);
-  }
-
-  // Organic varied Basalt Formations along Moor, Gorge & Road curbs
-  const formationPlacements = [
-    [-13.5, -0.35, -2, 0.2, 1.0, 0.88, 1.1], [-16.5, -0.5, -10, 1.4, 1.15, 1.2, 0.95],
-    [-10.6, -0.4, -12, 2.8, 0.85, 0.78, 0.9], [12.5, -0.3, -1, 0.9, 0.95, 1.05, 0.85],
-    [14.5, -0.45, -10, 3.3, 1.12, 0.92, 1.05], [-26, -0.6, -8, 1.9, 1.3, 1.18, 1.0],
-    [-22, -0.35, 2, 0.6, 0.9, 0.75, 1.0], [24, -0.5, 4, 2.4, 1.22, 1.1, 0.95],
-    [-28, -0.4, 26, 1.2, 1.08, 1.15, 1.02], [25, -0.5, 30, 3.6, 1.15, 0.95, 1.1],
-    [-15, -0.3, -25, 1.7, 1.02, 0.9, 1.08], [16, -0.35, -25, 0.3, 1.08, 1.02, 0.92],
-    // Subtle small rock accents softening road-to-mud seam
-    [-6.6, -0.85, 6.2, 0.8, 0.55, 0.38, 0.55], [6.7, -0.85, 1.4, 2.1, 0.52, 0.34, 0.6],
-    [-6.9, -0.85, -14.2, 1.5, 0.58, 0.42, 0.52], [6.8, -0.85, -8.8, 3.2, 0.5, 0.35, 0.55]
-  ];
-  formationPlacements.forEach(([x, y, z, r, sx, sy, sz]) => placeClone(rockFormation, x, y, z, r, sx, sy, sz));
-}
-
-// Rain streaks & Boss ring & Steam plume
-const RAIN_COUNT = 2600;
+// Rain streaks & Boss ring & Forge steam
+const RAIN_COUNT = 2200;
 const rainGeo = new THREE.BufferGeometry();
 const rainPos = new Float32Array(RAIN_COUNT * 6);
 for (let i = 0; i < RAIN_COUNT; i++) {
@@ -665,19 +672,16 @@ const rainMat = new THREE.LineBasicMaterial({ color: 0xcbd5e1, transparent: true
 scene.add(new THREE.LineSegments(rainGeo, rainMat));
 
 const bossRingMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.24, side: THREE.DoubleSide });
-const bossRing = new THREE.Mesh(new THREE.RingGeometry(15.5, 16.4, 64), bossRingMat);
-bossRing.rotation.x = -Math.PI / 2;
-bossRing.position.set(0, 0.65, -34);
-scene.add(bossRing);
+const bossRing = new THREE.Mesh(new THREE.RingGeometry(15.5, 16.4, 56), bossRingMat);
+bossRing.rotation.x = -Math.PI / 2; bossRing.position.set(0, 0.65, -34); scene.add(bossRing);
 
 const steamSprites = [];
-const steamGeo = new THREE.SphereGeometry(0.42, 8, 8);
-for (let i = 0; i < 34; i++) {
+const steamGeo = new THREE.SphereGeometry(0.42, 6, 6);
+for (let i = 0; i < 24; i++) {
   const m = new THREE.Mesh(steamGeo, new THREE.MeshBasicMaterial({ color: 0xcbd5e1, transparent: true, opacity: 0.16, depthWrite: false }));
   m.position.set(-11.2, 8.2 + Math.random() * 6, 22.8);
   m.userData = { age: Math.random() * 4, speed: 1.0 + Math.random() * 0.7 };
-  scene.add(m);
-  steamSprites.push(m);
+  scene.add(m); steamSprites.push(m);
 }
 
 let activeWeather = WEATHER_PRESETS.overcast;
@@ -814,11 +818,11 @@ function animate() {
     }
     rainGeo.attributes.position.needsUpdate = true;
   }
-  if (activeWeather === WEATHER_PRESETS.sudden_squall) {
+  if (activeWeather === WEATHER_PRESETS.sudden_squall && !prefersReducedMotion) {
     thunderTimer -= dt;
     if (thunderTimer <= 0) {
       thunderTimer = 6 + Math.random() * 8;
-      flashEl.style.background = 'rgba(226, 232, 240, 0.28)';
+      flashEl.style.background = 'rgba(226, 232, 240, 0.24)';
       setTimeout(() => { flashEl.style.background = 'rgba(226, 232, 240, 0)'; }, 95);
     }
   }
@@ -835,8 +839,10 @@ window.addEventListener('resize', () => {
 });
 controls.addEventListener('start', () => { flyTargetPos = null; flyTargetLook = null; });
 
-Promise.all([setupEnvironmentAndTerrain(), populateWorld()]).then(() => finishLoader());
-setTimeout(finishLoader, 9000);
+// Run environment + progressive per-model loading in parallel
+setupEnvironmentAndTerrain();
+startProgressiveModelLoading();
+setTimeout(() => loaderEl.classList.add('done'), 4500);
 animate();
 </script>
 </body>
