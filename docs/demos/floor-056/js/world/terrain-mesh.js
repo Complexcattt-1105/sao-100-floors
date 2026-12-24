@@ -40,10 +40,11 @@ export async function init(context) {
   for(let i=0;i<p.count;i++)p.setY(i,kernel.groundH(p.getX(i),p.getZ(i)));
   g.computeVertexNormals();
   const t=kernel.tex(kernel.groundC,false);t.anisotropy=4;
-  const m=new kernel.THREE.Mesh(g,new kernel.THREE.MeshStandardMaterial({map:t,roughness:.97,metalness:0,bumpMap:kernel.SOFTWARE?null:t,bumpScale:.35}));
+  // Gemini：地面 roughness .90（.88–.92 區間）＋降低 bump，消除燈籠圓點光斑
+  const m=new kernel.THREE.Mesh(g,new kernel.THREE.MeshStandardMaterial({map:t,roughness:.90,metalness:0,bumpMap:kernel.SOFTWARE?null:t,bumpScale:.18}));
   m.receiveShadow=true;kernel.scene.add(m);
   const far=new kernel.THREE.Mesh(new kernel.THREE.CircleGeometry(640,48),
-    new kernel.THREE.MeshStandardMaterial({color:0x565a52,roughness:1}));
+    new kernel.THREE.MeshStandardMaterial({color:0x565a52,roughness:.92}));
   far.rotation.x=-Math.PI/2;far.position.y=-3.2;kernel.scene.add(far);
 })();
 
@@ -68,10 +69,12 @@ kernel.discMat = (function(){
       g.fillStyle=R()>.35?"rgba(255,196,120,.95)":"rgba(150,220,240,.95)";
       g.beginPath();g.arc(512+Math.cos(a)*r,512+Math.sin(a)*r,2.6,0,7);g.fill()}
     kernel.speckle(g,w,h,1600,["#2b333c","#525d68","#6e5638"],1,6,.3,R);});
+  /* 天穹圓盤半透明（與 sky-preset steelCeiling=0.55 同步）：保留鋼鐵底盤感，
+     同時讓共用天空的新雲/黃昏天色透出來，不再整片擋住 */
   const m=new kernel.THREE.MeshBasicMaterial({map:kernel.tex(c,false),fog:false,
-    color:0x828f9c,side:kernel.THREE.DoubleSide});
+    color:0x828f9c,side:kernel.THREE.DoubleSide,transparent:true,opacity:.55,depthWrite:false});
   const disc=new kernel.THREE.Mesh(new kernel.THREE.CircleGeometry(335,72),m);
-  disc.rotation.x=Math.PI/2;disc.position.set(42,94,-32);kernel.scene.add(disc);
+  disc.rotation.x=Math.PI/2;disc.position.set(42,94,-32);disc.renderOrder=1;kernel.scene.add(disc);
   return m;
 })();
 

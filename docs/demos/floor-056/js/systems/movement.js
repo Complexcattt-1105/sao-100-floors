@@ -59,7 +59,7 @@ function movePlayerPhysics(dt){
     const prevY=kernel.P.pos.y;
     kernel.P.pos.x+=kernel.P.vel.x*h;kernel.P.pos.z+=kernel.P.vel.z*h;
     const rr2=Math.hypot(kernel.P.pos.x,kernel.P.pos.z);
-    if(rr2>168){kernel.P.pos.x*=168/rr2;kernel.P.pos.z*=168/rr2}
+    if(rr2>168&&!kernel.bossInArena){kernel.P.pos.x*=168/rr2;kernel.P.pos.z*=168/rr2}
     if(!kernel.P.grounded){
       kernel.P.vy-=(kernel.P.dashT>0?5.2:21)*h;       // hang time through the dash
       kernel.P.pos.y+=kernel.P.vy*h;
@@ -105,10 +105,17 @@ function movePlayerPhysics(dt){
 }
 
 function updatePlayer(dt,time){
+  if(kernel.bossCinematicActive){ /* Boss 演出中鎖操作（相機由演出接管） */
+    kernel.P.vel.x*=Math.exp(-8*dt);kernel.P.vel.z*=Math.exp(-8*dt);
+    kernel.P.atk=-1;kernel.P.jumpPrep=0;kernel.P.dashT=0;
+    kernel.P.invuln=Math.max(kernel.P.invuln,.5);
+    kernel.movePlayerPhysics(dt);updatePlayerHealth(dt);kernel.updateStamina(dt);
+    return;
+  }
   const inp=kernel.moveInput(),mag=inp.mag,wish=inp.wish;
   const sprint=(kernel.keys.ShiftLeft||kernel.keys.ShiftRight||kernel.touchSprint||Math.hypot(kernel.joy.x,kernel.joy.y)>.92)&&kernel.P.atk<0;
   kernel.P.sprinting=sprint&&mag>.05;
-  let topSpeed=(sprint?11.1:3.5)*(kernel.P.atk>=0?.16:1)*(kernel.P.jumpPrep>0?.25:1);
+  let topSpeed=(sprint?11.1:3.5)*(kernel.P.atk>=0?.16:1)*(kernel.P.jumpPrep>0?.25:1)*(kernel.carrySlow||1);
   if(kernel.P.grounded&&kernel.P.supportKind==="ladder")topSpeed=Math.min(topSpeed,2.35);
   if(kernel.P.grounded&&kernel.P.supportKind==="treestair")topSpeed=Math.min(topSpeed,sprint?9.2:3.5);
   const target=wish.clone().multiplyScalar(topSpeed*mag);
