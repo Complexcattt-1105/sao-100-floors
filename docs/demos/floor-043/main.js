@@ -18,28 +18,79 @@ import { locate } from './field-plan.js';
 import { flow } from './petal-drift.js';
 import { realmScenes, floorAt as footing } from './realm.js';
 import { worlds } from './realm-plan.js';
-import { performanceMeter, screenBudget } from './viewer-performance.js';
+import { cadence, performanceMeter, screenBudget, shareGovernor } from './viewer-performance.js';
 import { meadows, fields } from './bloom.js';
-import { phases, crownHall } from './crown-hall.js';
+import { phases, createCrater } from './crater-scene.js';
 import { eggDuration, shellState, stages } from './hatch.js';
-import { floor as hallFloor } from './flight.js';
+import { LEVEL as hallFloor } from './crater-plan.js';
 import { duskStreet } from './evening.js';
 import { waterfront } from './harbor.js';
+import { boulevards } from './boulevard.js';
 import { overhead } from './spire.js';
+import { inHall, indoors, state as gateway, stops as portals } from './spire-plan.js';
+import { blankOutfit, dress, setIds } from './carry-plan.js';
 import { openWater } from './horizon.js';
 import { wheelCourt } from './yard.js';
+import { reliefs, relieve, dock } from './crew.js';
+import { painted, apartFrom } from './artisan.js';
+import { resume } from './chance.js';
 import { studio } from './studio.js';
+import { bakeCrag } from './crag.js';
+import { bakeBark } from './bark.js';
+import { bakeMagma } from './magma.js';
+import { instanceCulling, scenery } from './cull.js';
+import { signs } from './plaque.js';
+import { sample } from './town-mesh.js';
+import { front } from './front.js';
+import { umbra } from './umbra.js';
+import { whereabouts } from './whereabouts.js';
+import { LAYER } from './critters.js';
 import { T, pi, cos, sin } from './kit.js';
 import { step, point, center, tower } from './layout.js';
 import { climate, time } from './sky.js';
 import { buildTower } from './tower.js';
 import { buildCity } from './city.js';
-import { wild } from './wild.js';
+import { wild, swatches } from './wild.js';
+import { hide } from './beacon.js';
+import { pebbly } from './whitestone.js';
 import { views } from './views.js';
 import { blossom } from './nectar.js';
+import { arrival, prefs, store } from './entry.js';
+import { actionAdapter, grades, pastAct1, writePrefs } from './passage.js';
+import { people } from './story.js';
+import { setOut, zoneOf } from './walk.js';
+import { ailments } from './duel-plan.js';
+import { arms } from './arms-plan.js';
+import { rainfall } from './rain.js';
+import { blankLife } from './life-plan.js';
+// 鏡頭此刻所在的地方。選單的機位是 current，走開以後兩者可以不同。
+const place = whereabouts();
 let macro = null;
+// 步行模式。第一次按下才載入。
+let trek = null,
+  // 互動、對話和任務，與角色一起載入。
+  meet = null,
+  // 戰鬥的規則和畫面，以及介面。
+  clash = null,
+  gauge = null,
+  // 店鋪的視窗，以及軸木林裡能做的事。
+  counter = null,
+  satchel = null,
+  bench = null,
+  dulled = 0,
+  deeds = null,
+  // 關古窯銅閥的小視窗。
+  valve = null,
+  // 小地圖。
+  survey = null,
+  // 支線，以及支線留在世界裡的東西。
+  errands = null,
+  leftovers = null,
+  carillon = null;
+const afoot = () => !!trek?.on;
 function closely() {
-  const i = fields.indexOf(current.id);
+  if (afoot()) halt();
+  const i = fields.indexOf(place.id);
   if (i < 0) return false;
   if (macro) {
     camera.position.copy(macro.eye);
@@ -69,6 +120,29 @@ function closely() {
   return true;
 }
 let shop = -1;
+// 漫步時兩側的近景店面以前方一段為中心，走出一段路才更新。
+let stroll = -1;
+function strolling(p) {
+  const i = Number(place.id[2]) - 1,
+    a = i * step,
+    ahead = camera.getWorldDirection(new T.Vector3()),
+    r = p.x * sin(a) - p.z * cos(a),
+    way = Math.sign(ahead.x * sin(a) - ahead.z * cos(a)) || 1;
+  if (stroll < 0 || shopLots[stroll].i !== i || Math.abs(shopLots[stroll].r - (r + way * 20)) > 44) {
+    let best = Infinity;
+    shopLots.forEach((q, n) => {
+      const d = Math.abs(q.r - (r + way * 20));
+      if (q.i === i && d < best) [best, stroll] = [d, n];
+    });
+  }
+  return stroll;
+}
+// 看得到五條大街的地方。塔前、水門和暮街另有布景。
+let avenues = null;
+const alongStreet = () =>
+  current.id === 'M02' ||
+  onAvenue() ||
+  (!atlas && !/^[STEFW]0[2-9]/.test(place.id) && !/^[TFWE]/.test(place.id) && Math.hypot(camera.position.x, camera.position.z) < 1100);
 function inspect(n) {
   if (!Number.isInteger(n)) return;
   const idx = ((n % shopLots.length) + shopLots.length) % shopLots.length;
@@ -76,7 +150,16 @@ function inspect(n) {
 }
 let quality = 'auto',
   budget = innerWidth < 790 ? 0.67 : 1;
+// 五條大街的漫步機位。
+const onAvenue = () => /^A0/.test(place.id) && !address && shop < 0;
 const isGarden = (id) => worlds.includes(id) || fields.includes(id);
+function sendGust() {
+  if (!isGarden(place.id)) return false;
+  gust();
+  if (!motion) advance(2.3);
+  dirty = true;
+  return true;
+}
 function advance(seconds) {
   if (!Number.isFinite(seconds) || seconds < 0 || seconds > 90) return false;
   flow.value += seconds * weather(clock.value + seconds * 0.5);
@@ -115,7 +198,8 @@ function showEggTime() {
 }
 const topView = (id) => id === 'T02' || id === 'T03';
 function modes() {
-  const id = current.id,
+  // 走遠以後按所在的地區列出，不再留著進場那一處的按鈕。
+  const id = place.roamed && (current.id !== place.id) && !atlas ? place.id : current.id,
     bar = by('modes');
   bar.replaceChildren();
   const option = ([zh, eng], active, fn) => {
@@ -136,6 +220,7 @@ function modes() {
       picker.add(new Option(row[+en], worlds[i], false, i === index));
     picker.onchange = () => go(picker.value);
     bar.append(picker);
+    option(['陣風 G', 'Gust G'], false, sendGust);
     option([motion ? '暫停 P' : '播放 P', motion ? 'Pause P' : 'Play P'], !motion, () => {
       motion = !motion;
       dirty = true;
@@ -183,17 +268,24 @@ function modes() {
     }
     colors.onchange = () => go(colors.value);
     bar.append(colors);
-    option(['陣風 G', 'Gust G'], false, () => {
-      gust();
-      if (!motion) advance(2.3);
-      dirty = true;
-    });
+    option(['陣風 G', 'Gust G'], false, sendGust);
     option([motion ? '暫停 P' : '播放 P', motion ? 'Pause P' : 'Play P'], !motion, () => {
       motion = !motion;
       dirty = true;
       modes();
     });
     option(macro ? ['返回 N', 'Back N'] : ['賞花 N', 'Close-up N'], !!macro, closely);
+  }
+  if (onAvenue()) {
+    streets.forEach(([zh, english], i) => option([zh + '街', english], place.id === 'A0' + (i + 1), () => go('A0' + (i + 1))));
+    option(['逛店鋪', 'Shops'], false, () => inspect(strolling(camera.position)));
+    option(['日暮', 'Dusk'], hour === 1, () => turn(hour === 1 ? 0 : 1));
+    option(['夜晚', 'Night'], hour === 2, () => turn(hour === 2 ? 0 : 2));
+    option([motion ? '暫停 P' : '播放 P', motion ? 'Pause P' : 'Play P'], !motion, () => {
+      motion = !motion;
+      dirty = true;
+      modes();
+    });
   }
   if (id === 'M02') {
     option(['地籍與樹木', 'Town index'], !!address, () => directory());
@@ -236,6 +328,7 @@ function modes() {
       );
       if (shop >= 0) {
         const q = parcels.find((v) => v.store === shop);
+        option(['漫步', 'Stroll'], false, () => go('A0' + (shopLots[shop].i + 1)));
         option(['後門', 'Rear'], false, () => visit(q.id, 'back'));
         if (q.rear) option(['後街', 'Yard'], false, () => visit(q.rear));
         option(['›', '›'], false, () => inspect(shop + 1));
@@ -262,12 +355,11 @@ if (!canvas.getContext('webgl2', { alpha: true, antialias: true })) {
 }
 const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true });
 renderer.info.autoReset = false;
+dock.send = (texture) => renderer.initTexture(texture);
+bakeCrag(renderer);
+bakeBark(renderer);
+bakeMagma(renderer);
 const meter = performanceMeter(renderer);
-window.floor43 = Object.freeze({
-  get performance() {
-    return meter.read();
-  },
-});
 renderer.setSize(innerWidth, innerHeight, false);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = T.PCFSoftShadowMap;
@@ -277,17 +369,78 @@ const shops = retail(scene);
 const flowers = meadows(scene),
   landforms = habitats(scene);
 const realms = realmScenes(scene, landforms);
-const light = climate(scene, renderer);
-const finish = studio(renderer, scene);
+const light = climate(scene, renderer, camera);
+const crowd = instanceCulling(scene);
+// 會投影的東西分兩批名單：固定的實例由 crowd 管，大街的擺設自己管。
+const shades = umbra(renderer, scene, light.sun, [
+  crowd,
+  { shade: (...a) => avenues?.shade(...a), lit: () => avenues?.lit() },
+]);
+scene.matrixWorldAutoUpdate = false;
+const finish = studio(renderer, scene, (p) => footing(place.id, p) ?? 0);
+// 天氣照塔的時刻排，看得到雨的地方才畫。
+const rain = rainfall({ renderer, scene, camera, sky: light.sky });
+let rained = 0,
+  drops = 0;
+finish.veil = (depth) => {
+  const now = performance.now();
+  rain.draw(motion && drops ? Math.min(0.1, (now - drops) / 1000) : 0, depth);
+  drops = now;
+};
+finish.onlight = signs.written = () => (dirty = true);
+if (!/^#[MTX]/.test(location.hash)) {
+  const opening = location.hash.slice(1);
+  light.set(0, false);
+  finish.prime(scene, camera, [light.sea, ...swatches(opening, hide(worlds.indexOf(opening)))], opening);
+}
 const spire = buildTower(scene);
 const background = new T.Group();
 scene.add(background);
 let city;
-const landscape = wild(scene);
-const yard = wheelCourt(scene),
-  harbor = waterfront(scene),
-  deck = overhead(scene),
+// 地形還在背景計算，先搭不相干的部分。
+// 水輪院、水門和塔橋各有專屬機位，去到才搭。其他機位不必等它們。
+const annex = () => {
+  const g = new T.Group();
+  g.visible = false;
+  scene.add(g);
+  return g;
+};
+const yard = annex(),
+  harbor = annex(),
+  deck = annex(),
   ocean = openWater(scene);
+// 各區開始取亂數的位置。固定下來，先搭後搭都是同一批花木、瓦片和紋理。
+const spots = {
+  yard: { artisan: 826819427, garden: 2532408029, joinery: 3363743826, patina: 4222638543, market: 3751752380 },
+  harbor: { artisan: 309497898 },
+  deck: { artisan: 3428516225 },
+  city: { artisan: 4200587633, garden: 792418920, joinery: 2060133297, patina: 2155100863, market: 435444792 },
+};
+function erect(id) {
+  if (id === 'C02' && !yard.children.length) apartFrom(spots.yard, () => wheelCourt(yard));
+  if (id === 'S02' && !harbor.children.length) apartFrom(spots.harbor, () => waterfront(harbor));
+  if ((id === 'S02' || id === 'S04') && !deck.children.length) apartFrom(spots.deck, () => overhead(deck));
+}
+erect(location.hash.slice(1));
+resume(spots.city);
+const breath = () => new Promise((next) => setTimeout(next));
+// 搭地形一段要幾百毫秒。趁停下來時搭，走動和轉身不受影響。走遠了就不再等。
+async function calm() {
+  do await breath();
+  while ((keys.size || pointers.size) && !warming && !cold && camera.position.length() < 300);
+}
+// 直接開在廣場或望塔街時，城牆擋住外面的地形，街景先顯示，地形隨後搭建。
+const swift = /^#(C01|S01)$/.test(location.hash) && (await finish.baked(true, location.hash.slice(1)));
+const land = new T.Group();
+land.visible = !swift;
+scene.add(land);
+let landscape = null,
+  raising = null;
+const raise = () =>
+  (raising ??= reliefs()
+    .then((shapes) => wild(land, shapes, swift ? calm : undefined))
+    .then((update) => (landscape = update)));
+if (!swift) await raise();
 let eveningAvenue,
   compressed = true;
 const third = ['S05', 'S06', 'T01'];
@@ -296,10 +449,14 @@ const sites = ['C02', 'S02', 'S04'];
 const text = {
   title: ['星芒花海與孤塔', 'Starbloom Fields and the Lone Tower'],
   home: ['全層地圖', 'Floor atlas'],
-  sun: ['切換日暮', 'Day / dusk'],
+  sun: ['白天、日暮、夜晚', 'Day / dusk / night'],
+  clock: ['跟隨塔鐘（日本時間）', 'Follow the tower clock (JST)'],
+  weather: ['天氣：自動、下雨、放晴', 'Weather: automatic / rain / clear'],
   names: ['地圖標記', 'Map labels'],
   lens: ['切換構圖與實距（L）', 'Toggle compressed / true distance (L)'],
+  walk: ['步行（V）', 'Walk (V)'],
   help: ['操作說明', 'Controls'],
+  system: ['系統選單', 'System menu'],
   plus: ['放大', 'Zoom in'],
   minus: ['縮小', 'Zoom out'],
   reset: ['重設視角', 'Reset view'],
@@ -309,15 +466,18 @@ const text = {
   pick: ['選擇機位', 'Choose view'],
   map: ['直徑 5.80 km　／　11 區', '5.80 km　/　11 zones'],
   inspect: ['自由鏡頭　·　拖曳環視', 'Free camera　·　Drag to look'],
+  afoot: ['步行', 'Walking'],
   instructions: [
-    '地圖環境瀏覽　·　不讀寫遊戲進度\n選擇下方地名切換機位。五梭城可查門牌、商店、後巷及樹木。\n\n拖曳環視，滾輪或雙指縮放。全景可右鍵拖移。WASD 移動，Q / E 升降，Shift 加速。\n花海按 N 近看花朵、G 看陣風。P 暫停或播放環境動畫。\n方向鍵左右切換機位，R 重設鏡頭，H 隱藏介面，暮色望塔街按 L 切換實距。\n\n塔頂圓廳可選黑蛋與黑白蛋，按 P 預覽孵化或暫停。\n自由鏡頭沒有碰撞限制。',
-    'Environment viewer · No game saves\nChoose a view below. Open the city to inspect shops, back lanes and trees.\n\nDrag to look, pinch or scroll to zoom. Right-drag to pan the atlas. Move with WASD, Q / E for height, Shift for speed.\nIn a meadow use N for a close-up and G for wind. P pauses or resumes motion.\nArrows change views. R resets, H hides controls, L switches distance at dusk on Tower Avenue.\n\nIn the Crown Hall select an egg and press P to preview or pause hatching.\nFree camera without collision.',
+    '地圖環境瀏覽　·　Esc 開系統選單\n從首頁進入且已有共用存檔時，只記錄去過的機位。\n選擇下方地名切換機位。五梭城可查門牌、商店、後巷及樹木。\n\n拖曳環視，滾輪或雙指縮放。全景可右鍵拖移。WASD 移動，Q / E 升降，Shift 加速。\n花海按 N 賞花。花海和五境按 G 喚起陣風。P 暫停或播放環境動畫。\n方向鍵左右切換機位，R 重設鏡頭，H 隱藏介面，暮色望塔街按 L 切換實距。\n\n按 V 或上方的人形按鈕開始步行，再按一次回到地圖。WASD 走動，Shift 疾跑，拖曳轉鏡頭，滾輪調整遠近，R 回到起點。走近人或物件按 F 互動，J 查看任務。\n\n戰鬥在淺紫花海。左鍵攻擊，E 劍技，Q 水平四方斬，Space 跳躍（拔劍後是閃避），按住右鍵或 C 格擋，Tab 鎖定，Z 藥水，X 結晶。按 E 時的方向鍵決定用哪一招。刀落下前一瞬格擋就是彈反。\n城裡、五境和五片花海都走得進去，五境打通以後孤塔也會打開。過橋先等鋼桿掃完。圓廳裡按 1 換手，2 代釘銅楔，3 全員總攻或敲音叉，G 潑水皮囊。\n下海沒有踏潮靴就只能游泳，拔不了劍。穿上靴子可以踏冰，B 裝冷鹽，G 急排。\n\n塔頂圓廳可選黑蛋與黑白蛋，按 P 預覽孵化或暫停。\n自由鏡頭沒有碰撞限制。',
+    'Environment viewer · Esc opens the system menu\nFrom the entry page, visited views are recorded if you already have a shared save.\nChoose a view below. Open the city to inspect shops, back lanes and trees.\n\nDrag to look, pinch or scroll to zoom. Right-drag to pan the atlas. Move with WASD, Q / E for height, Shift for speed.\nUse N for a meadow close-up and G for wind in meadows and realms. P pauses or resumes motion.\nArrows change views. R resets, H hides controls, L switches distance at dusk on Tower Avenue.\n\nPress V or the figure button to walk, and again to return to the map. WASD moves, Shift sprints, drag turns the camera, scroll changes its distance and R returns to the start. Press F near people or objects, and J for quests.\n\nFight in the lilac meadow. Click to attack, E for a sword skill, Q for Horizontal Square, Space to dodge, hold the right button or C to guard, Tab to lock on, Z for a potion and X for a crystal. The direction held when you press E picks the skill. Guard the instant a blow lands to parry.\nThe city, all five realms and five meadows are walkable. The Lone Tower opens once all five realms are clear. Wait for the steel bar before crossing a bridge. In the Crown Hall, 1 calls a switch, 2 sends someone to drive a wedge, 3 calls an all-out attack or strikes the fork, and G splashes a water skin.\nWithout tide boots you can only swim, and a blade cannot be drawn in the water. With them you walk on ice: B loads cold salt, G vents.\n\nIn the Crown Hall select an egg and press P to preview or pause hatching.\nFree camera without collision.',
   ],
 };
 let en = new URLSearchParams(location.search).get('lang') === 'en',
   current = views[0],
   atlas = true,
   evening = false,
+  // 0 白天，1 日暮，2 夜晚。
+  hour = 0,
   labels = true,
   dirty = true;
 const t = (k) => text[k][+en],
@@ -376,8 +536,11 @@ function wording() {
     by('info').textContent = en ? '1 PLAZA　2 AVENUE　3 GATE' : '1 廣場　2 望塔街　3 五紋銅門';
   if (third.includes(current.id))
     by('info').textContent = en ? '7 GATE　8 DUSK　9 STAIRS' : '7 開門　8 暮街　9 雙梯';
-  if (fields.includes(current.id))
+  if (onAvenue()) by('info').textContent = en ? 'WASD · Stroll　P · Pause' : 'WASD · 漫步　P · 暫停';
+  if (fields.includes(place.id))
     by('info').textContent = en ? 'N · Close-up　G · Gust' : 'N · 賞花　G · 陣風';
+  if (afoot()) by('info').textContent = t('afoot');
+  by('walk').setAttribute('aria-pressed', afoot());
   by('lens').hidden = current.id !== 'S06';
   by('lens').setAttribute('aria-pressed', compressed);
   if (current.id === 'S06')
@@ -392,20 +555,15 @@ function wording() {
   by('names').hidden = current.id !== 'M01';
   by('names').setAttribute('aria-pressed', labels);
   by('sun').setAttribute('aria-pressed', evening);
+  by('clock').setAttribute('aria-pressed', light.sky.live);
+  by('weather').setAttribute('aria-pressed', !!rain.forced);
   dirty = true;
 }
-function closeView() {
-  return (
-    /^[FEW]/.test(current.id) ||
-    address ||
-    shop >= 0 ||
-    topView(current.id) ||
-    third.includes(current.id) ||
-    sites.includes(current.id) ||
-    ['C01', 'S01', 'S03', 'S05'].includes(current.id)
-  );
-}
+// 俯瞰直接畫到螢幕，其餘都走同一套後製。
+const closeView = () => !atlas;
 function resize() {
+  governor.ease();
+  if (quality === 'auto') budget = innerWidth < 790 ? 0.67 : 1;
   const a = innerWidth / innerHeight;
   const ratio = screenBudget(innerWidth, innerHeight, devicePixelRatio, quality, budget);
   if (
@@ -418,7 +576,7 @@ function resize() {
   camera.fov =
     (2 *
       Math.atan(
-        Math.tan(((address ? (angleMode === 'roof' ? 56 : 81) : current.fov) * pi) / 360) /
+        Math.tan(((afoot() ? 58 : address ? (angleMode === 'roof' ? 56 : 81) : current.fov) * pi) / 360) /
           Math.min(
             1,
             atlas ? a * 1.12 : Math.max(0.65, ['S04', 'T01'].includes(current.id) ? a / 0.8 : a),
@@ -443,13 +601,15 @@ function resize() {
 function release() {
   keys.clear();
   pointers.clear();
+  if (afoot()) clash?.command('guard-off');
+  if (document.pointerLockElement) document.exitPointerLock();
 }
 function go(id, storeIndex = -1, site = null, angle = 'street') {
+  if (afoot()) halt();
+  cold = true;
   macro = null;
   previewEgg = false;
   elapsedEgg = 0;
-  townShadow = null;
-  pressure = 0;
   last = 0;
   address = site;
   angleMode = angle;
@@ -460,9 +620,14 @@ function go(id, storeIndex = -1, site = null, angle = 'street') {
   if (id === 'S06') compressed = true;
   document.body.classList.toggle('atlas', id === 'M01');
   atlas = id.startsWith('M') && shop < 0 && !site;
-  evening = v.dusk;
+  // 逛到別處時，夜晚和塔鐘保持不變。
+  hour = light.sky.live ? light.sky.hour : hour === 2 ? 2 : +v.dusk;
+  evening = hour > 0;
+  if (evening) noon = false;
   release();
   const view = site ? townView(site, angle) : shop >= 0 ? shopCamera(shop) : v;
+  place.enter(id, view.eye);
+  finish.renew();
   camera.position.fromArray(view.eye);
   pivot.fromArray(view.target);
   if (inEgg()) {
@@ -475,107 +640,313 @@ function go(id, storeIndex = -1, site = null, angle = 'street') {
   camera.zoom = 1;
   spire.open(+(id === 'S05' || id === 'T01'));
   spire.upper(+(id === 'T03'));
-  light.set(evening, atlas);
+  stroll = -1;
+  light.set(hour, atlas, noon);
   canvas.focus({ preventScroll: true });
   wording();
   resize();
+  shared?.moved(id);
 }
 const projected = new T.Vector3();
+// 共用選單與存檔，第一幕出現以後才載入。
+let shared = null;
+let cold = true,
+  warming = false,
+  gathering = false,
+  pending = false,
+  arriving = false,
+  later = null,
+  visits = 0;
+window.floor43 = Object.freeze({
+  get performance() {
+    return meter.read();
+  },
+  // 進場後仍在背景準備鏡頭外的物件。
+  get pending() {
+    return pending || warming || arriving || !light.sky.whole;
+  },
+});
 let lastGardenShadow = -1;
-let townShadow = null;
-const shadowPosition = new T.Vector3();
+// 陰影以外的地方加進新東西時加一，四圈陰影一起重畫。
+let swap = 0;
+// 廣場的小動物。走遠以後停下，不佔資源。
+let fauna = null,
+  opened = false;
+// 上次畫陰影時的時段，以及上一幀程式運算用掉的毫秒數。
+let shaded = null,
+  labour = 0;
+const frameSize = new T.Vector2();
+camera.layers.enable(LAYER);
+let hudX, hudY, hudZ, bearing;
 function render(waterOnly) {
+  const walled =
+    swift && ['C01', 'S01'].includes(current.id) && !address && shop < 0 && camera.position.length() < 300;
+  // 地形搭好了但還在預備著色器時，去到看得見它的地方就直接顯示。
+  if (landscape && !walled) land.visible = true;
+  if (cold && !landscape && !walled) {
+    // 花草和鏡頭都貼著地形走。地形還沒搭好就換到別處時，先等它。
+    by('loading').hidden = false;
+    raise().then(() => {
+      land.visible = true;
+      dirty = true;
+    });
+    dirty = false;
+    return;
+  }
   renderer.info.reset();
   const p = camera.position;
-  const zone = habitatIds.indexOf(current.id);
+  const was = place.id,
+    here = place.at(p, atlas || !!address || shop >= 0);
+  // 走進另一區，說明列和按鈕跟著換。
+  if (here !== was) wording();
+  const zone = habitatIds.indexOf(here);
   landforms(p, zone);
-  const inside = Math.hypot(p.x - center[0], p.z - center[2]) < 65;
-  spire.spray.visible = current.id === 'S03' || current.id === 'S05';
-  spire.roof.visible = !atlas && p.y < 380 && !['C01', 'S03', 'S05'].includes(current.id);
-  spire.stair.visible = inside || current.id === 'S05' || current.id === 'T01';
-  spire.hall.visible = inside || current.id === 'S05';
-  light.dome.visible = current.id !== 'M01';
-  light.focus(p, address || shop >= 0 ? 'shop' : current.id);
-  yard.visible = current.id === 'C02';
-  harbor.visible = current.id === 'S02';
-  deck.visible = harbor.visible || current.id === 'S04';
+  // 步行進塔時，塔裡是另一套可以走的場景。
+  const keep = clash?.foes.keep,
+    aloft = !!keep?.shown && afoot(),
+    sealed = here === 'T04' && p.y > 45;
+  const inside = !aloft && Math.hypot(p.x - center[0], p.z - center[2]) < 65;
+  spire.spray.visible = here === 'S03' || here === 'S05';
+  spire.roof.visible = !atlas && p.y < 380 && !['C01', 'S03', 'S05'].includes(here) && !onAvenue();
+  spire.stair.visible = inside || here === 'S05' || here === 'T01';
+  spire.hall.visible = inside || here === 'S05';
+  // 天坑有自己的風暴，外頭的天和城都看不到。
+  light.dome.visible = current.id !== 'M01' && !topView(here);
+  // 跟隨塔鐘時，日落月升會換上對應的街燈與配色。
+  if (light.sky.live && light.sky.hour !== hour) turn(light.sky.hour, true);
+  light.weather = rain.state;
+  const easing = light.focus(p, address || shop >= 0 ? 'shop' : onAvenue() ? 'avenue' : here, here, motion, place.roamed);
+  // 廣場的霧是替街景調的。人在樓上往窗外看時放淡，湖和孤塔才看得清楚。
+  if (housing?.room && scene.fog) scene.fog.density = Math.min(scene.fog.density, 0.00039);
+  erect(here);
+  yard.visible = here === 'C02';
+  harbor.visible = here === 'S02';
+  deck.visible = harbor.visible || here === 'S04';
   spire.distant(deck.visible);
-  if (current.id === 'S06') eveningAvenue ??= duskStreet(scene);
-  if (eveningAvenue) eveningAvenue(current.id === 'S06', evening, p);
-  spire.showInterior(current.id);
-  ocean(current.id);
-  if (sites.includes(current.id) || ['T01', 'S06'].includes(current.id)) spire.roof.visible = false;
-  const top = topView(current.id);
+  if (here === 'S06') eveningAvenue ??= duskStreet(scene);
+  if (eveningAvenue) eveningAvenue(here === 'S06', evening, p);
+  spire.showInterior(here);
+  ocean(here);
+  if (sites.includes(here) || ['T01', 'S06'].includes(here)) spire.roof.visible = false;
+  const top = topView(here);
   spire.root.visible = !top;
+  // 爬到第三座橋以上就先在背景備好，推開大門時不必停下來等。
+  if (!hall && aloft && p.y > 200 && !top) {
+    hall = createCrater(scene, renderer);
+    hall.root.visible = false;
+    arrivals.push([hall.root, () => {}]);
+    settle();
+  }
   if (top) {
-    hall ??= crownHall(scene);
+    hall ??= createCrater(scene, renderer);
     spire.roof.visible = false;
   }
   if (hall) {
-    const egg = inEgg() ? shellState(phase, elapsedEgg) : null;
-    if (egg) showEggTime();
+    // 走進來打的時候，火光、蛋殼、銅線和出口照戰況走。
+    const raid = aloft ? clash.duel.raid : null,
+      at = raid ? { idle: 0, over: 0, fight: raid.form + 1, egg: raid.form + 4 }[raid.stage] : phase,
+      egg = raid ? (raid.egg ? shellState(at, raid.egg.t) : null) : inEgg() ? { ...shellState(phase, elapsedEgg), still: !elapsedEgg } : null;
+    if (egg && !raid) showEggTime();
     hall(
       top,
-      current.id === 'T02' ? (egg ? (egg.dual ? 3 : 1) : phase) : 0,
-      current.id === 'T03',
+      raid || here === 'T02' ? (egg ? (egg.dual ? 3 : 1) : at) : 0,
+      raid ? clash.finale.door : here === 'T03',
       p,
       egg,
+      raid && (raid.form === 2 || raid.stage === 'over') ? raid.lines.map((l) => (raid.stage === 'over' ? 0.8 : l.left > 0 ? 0 : raid.window > 0 ? 1.5 : 0.42)) : null,
+      raid?.crater ?? null,
     );
   }
-  shops(shop);
-  const inField = fields.includes(current.id);
+  if (onAvenue()) shops(strolling(p), true);
+  else shops(shop);
+  const inField = fields.includes(here);
   background.visible =
-    (!inField && zone < 0) ||
-    Math.hypot(p.x, p.z) < 1100 ||
-    p.y > 80 ||
-    p.x * sin(camera.rotation.y) + p.z * cos(camera.rotation.y) > 0;
+    !top &&
+    ((!inField && zone < 0 && here !== 'T04') ||
+      Math.hypot(p.x, p.z) < 1100 ||
+      (p.y > 80 && here[0] !== 'T') ||
+      p.x * sin(camera.rotation.y) + p.z * cos(camera.rotation.y) > 0);
+  let herd = null;
   if (background.visible) {
-    city ??= buildCity(background);
-    city(p, atlas, address ? 'town' : shop >= 0 ? 'shop' : current.id, compressed);
+    // 搭好一段就先送出它的著色器，顯示卡不必等整座城搭完才開工。
+    city ??= buildCity(background, light.sun, () => {
+      if (swift && !visits) finish.eager(scene, camera, closeView(), here);
+    });
+    herd = city(p, atlas, address ? 'town' : shop >= 0 ? 'shop' : here, compressed, swift, !!theatre?.herd);
   }
-  flowers(p, current.id, budget, evening, camera);
+  // 廣場和望塔街先開門，行道樹隨後送到。其他地方一起出現。
+  if (alongStreet() && !(swift && !opened)) {
+    if (!avenues) {
+      avenues = boulevards(scene);
+      if (swift && visits === 1) {
+        const { root } = avenues;
+        avenues.held = true;
+        avenues.update(camera, { show: true, inner: false });
+        root.visible = false;
+        arrivals.push([
+          root,
+          () => {
+            avenues.held = false;
+            root.visible = true;
+            swap++;
+            dirty = true;
+          },
+        ]);
+        settle();
+      }
+    }
+  }
+  if (avenues && !avenues.held) avenues.update(camera, { show: alongStreet(), above: atlas, inner: !['C01', 'S01'].includes(here) });
+  fauna = herd?.zoo ?? null;
+  fauna?.write(camera, renderer.getDrawingBufferSize(frameSize));
+  flowers(p, here, budget, evening, camera);
   realms.update(zone, p, budget, camera);
-  if (address || shop >= 0 || /^[FEW]/.test(current.id)) spire.roof.visible = false;
+  if (address || shop >= 0 || /^[FEW]/.test(here)) spire.roof.visible = false;
   // 從廣場向外看，視錐止於市區霧層內，天空同步縮入遠裁面。
-  const localPlaza = current.id === 'C01' && p.length() < 126;
-  const localTown = !!address || shop >= 0;
-  const far = localTown ? 1280 : localPlaza ? 820 : 18000;
+  const localPlaza = here === 'C01' && p.length() < 126 && p.y < 30;
+  const localTown = !!address || shop >= 0 || onAvenue();
+  const far = localTown && p.y < 30 ? 1280 : localPlaza ? 820 : 18000;
   if (camera.far !== far) {
     camera.far = far;
     camera.updateProjectionMatrix();
   }
-  light.dome.scale.setScalar(localTown ? 0.096 : localPlaza ? 0.06 : 1);
-
   renderer.shadowMap.enabled = !atlas;
   camera.updateMatrixWorld();
-  landscape(p, atlas, current.id, camera);
+  landscape?.(p, atlas, here, camera);
+  // 廣場上看不到城外。地形遠在霧後，不必送去繪製。
+  // 塔頂的天坑四面是坑壁，山下的地形同樣看不到。
+  if (landscape && (localPlaza || sealed || top)) land.visible = false;
   scene.userData.lightRegion = address
-    ? address.id + angleMode + Number(evening)
+    ? address.id + angleMode + hour
     : shop >= 0
       ? 'lot' + shop
+      : onAvenue()
+        ? 'avenue' + here
       : zone >= 0
         ? 'field' + zone + '-' + Math.round(state[zone].power * 2) + '-' + state[zone].revision
         : '';
   scene.userData.townInspection = !!address;
   scene.userData.flowerFocus = macro ? camera.position.distanceTo(pivot) : 0;
+  scene.userData.roamed = place.roamed;
   scene.userData.meadowEco = (inField || zone >= 0) && budget < 0.75;
+  // 花影隨風擺動，近處的陰影隔一小段時間重畫。
   if ((inField || zone >= 0) && clock.value - lastGardenShadow > (budget < 0.75 ? 0.4 : 0.18)) {
     lastGardenShadow = clock.value;
     waterOnly = false;
   }
-  // 城內原地環視與縮放時，太陽和投影物都未移動。倒影仍需跟著鏡頭。
-  const staticTown = localTown || ['C01', 'C02', 'S01'].includes(current.id);
-  const shadowKey = staticTown
-    ? [current.id, evening, shop, address?.id, background.visible].join('/')
-    : null;
-  scene.userData.stillTown = staticTown && townShadow === shadowKey && shadowPosition.equals(p);
-  townShadow = shadowKey;
-  shadowPosition.copy(p);
-  finish(scene, camera, closeView(), address || shop >= 0 ? 'shop' : current.id, waterOnly);
-  meter.record(current.id, quality, budget, scene.userData.mainStats);
-  by('coord').textContent =
-    'E ' + Math.round(p.x) + '　N ' + Math.round(-p.z) + '　↥ ' + Math.round(p.y) + ' m';
-  $('#compass svg').style.transform = 'rotate(' + camera.rotation.y + 'rad)';
+  const mode = localTown ? 'shop' : here;
+  // 位置一幀只算一次，主畫面、倒影和陰影共用。
+  scenery.frame++;
+  scene.updateMatrixWorld();
+  if (!warming && !cold) {
+    const scenes = [hour, shop, address?.id, background.visible, scenery.revision, land.visible, avenues?.root.visible, swap].join('/');
+    shades.refresh(camera, scenes, lastGardenShadow, scenery.detail, place.roamed && hour === shaded);
+    shaded = hour;
+    // 步行時鏡頭一直在動，細節以三分之一的高度換級，看不出差別，頂點少很多。
+    crowd.update(camera, canvas.height * (afoot() ? 0.34 : 1), mode === 'C01' ? 0.642 : null, atlas);
+  }
+  front.on = mode[0] === 'W';
+  if (cold) {
+    // 著色器在背景編譯，介面照常回應，舊畫面保留到新場景可以完整繪製。
+    cold = false;
+    const visit = ++visits;
+    by('loading').hidden = false;
+    const alive = () => visit === visits;
+    const early = swift && visit === 1 && !!herd;
+    if (early) {
+      // 擺設、動物、城外地形依次到齊，才算全部備妥。
+      arriving = true;
+      herd.all
+        .then(raise)
+        .then(() => {
+          arrivals.push([
+            land,
+            () => {
+              land.visible = true;
+              dirty = true;
+            },
+          ]);
+          settle();
+        })
+        .catch((e) => console.error('[floor-043] arrivals', e))
+        .finally(() => settle().then(() => (arriving = false)).then(foresee));
+    }
+    // 其他情況下動物先組裝好，與街景一起編譯、一起出現。
+    gathering = !early;
+    const together = async () => {
+      // 街景搭好才收單，搭建途中用到的紋理也交給背景。
+      const filled = painted().then(relieve);
+      if (!early) await filled;
+      if (!alive()) return;
+      if (herd && !early) {
+        // 擺設會擋光，放好才取樣。動物不影響間接光，可以同時進行。
+        await herd.props;
+        if (!alive()) return;
+        if (['C01', 'S01'].includes(mode)) {
+          await finish.baked(closeView(), mode);
+          if (!alive()) return;
+          finish.light(camera, closeView(), mode)?.catch(() => {});
+          // 動物還沒做好，先編譯其餘的著色器。
+          await Promise.all([finish.ahead(scene, camera, closeView(), mode, alive), herd.all]);
+        }
+      }
+      if (!alive()) return;
+      gathering = false;
+      const warmed = finish.warm(scene, camera, closeView(), mode, { alive, filled });
+      // 材質清單已經列好。等編譯的空檔先清點街景。
+      await crowd.ahead(alive);
+      return warmed;
+    };
+    // 準備工作出錯也要進場，由渲染器在繪製時補編，不可停在載入畫面。
+    const entered = together().catch((e) => {
+      console.error('[floor-043] entry', e);
+      gathering = false;
+    });
+    entered.then((rest) => {
+      if (!alive()) return;
+      warming = false;
+      dirty = true;
+      later = rest;
+    });
+    warming = true;
+  }
+  if (warming) return;
+  if (!warming && !cold) rain.prepare(afoot() ? trek.eye : p, scenery.revision + '/' + swap);
+  finish.movers(afoot() ? trek.patches(camera) : [], afoot() && trek.brisk);
+  finish(scene, camera, closeView(), mode, waterOnly);
+  if (!opened) {
+    opened = true;
+    light.sky.show();
+    crowd.refine();
+    window.dispatchEvent(new CustomEvent('floor43-open'));
+  }
+  by('loading').hidden = true;
+  if (later) {
+    const rest = later;
+    later = null;
+    pending = true;
+    const visit = visits;
+    rest(() => {
+      // 剛亮出來的物件還沒挑選過，下一幀一併檢查。
+      scenery.revision++;
+      dirty = true;
+    }).finally(() => {
+      if (visit === visits) pending = false;
+    });
+    settle().then(foresee);
+  }
+  meter.record(here, quality, budget, scene.userData.mainStats, closeView() ? finish.share : 1);
+  const east = Math.round(p.x), north = Math.round(-p.z), height = Math.round(p.y);
+  if (east !== hudX || north !== hudZ || height !== hudY) {
+    hudX = east;
+    hudZ = north;
+    hudY = height;
+    by('coord').textContent = 'E ' + east + '　N ' + north + '　↥ ' + height + ' m';
+  }
+  if (bearing !== camera.rotation.y) {
+    bearing = camera.rotation.y;
+    $('#compass svg').style.transform = 'rotate(' + bearing + 'rad)';
+  }
   if (current.id === 'M01' && labels)
     for (const [el, v, pos] of pins) {
       const q = projected.copy(pos).project(camera);
@@ -584,15 +955,634 @@ function render(waterOnly) {
       el.style.left = (q.x + 1) * 50 + '%';
       el.style.top = (1 - q.y) * 50 + '%';
     }
-  dirty = false;
+  dirty = easing || finish.restless || scenery.busy || shades.behind;
+}
+// ---- 步行 ----
+let boarding = false,
+  journey = null,
+  glide = null,
+  stones = null,
+  chimes = null,
+  housing = null,
+  pastime = null,
+  daily = null,
+  theatre = null,
+  passers = null,
+  nightfall = null,
+  album = null,
+  score = null,
+  market = null,
+  hud = null,
+  // 上次記下的位置，以及站定的時刻。
+  kept = null,
+  stood = 0;
+const tell = (zh, eng) => {
+  const el = by('notice');
+  el.textContent = en ? eng : zh;
+  el.hidden = false;
+  clearTimeout(tell.fade);
+  tell.fade = setTimeout(() => (el.hidden = true), 3600);
+};
+// 小劇場的字幕。第一句上面寫劇名，點一下跳到下一句。
+const reel = Object.assign(document.createElement('button'), { id: 'reel', type: 'button', hidden: true });
+reel.onclick = () => (theatre?.skip(), canvas.focus({ preventScroll: true }));
+document.body.append(reel);
+function subtitle(name, text) {
+  reel.hidden = !text;
+  if (!text) return;
+  const line = document.createElement('span'),
+    head = name && Object.assign(document.createElement('b'), { textContent: en ? name[1] : name[0] });
+  line.textContent = en ? text[1] : text[0];
+  line.setAttribute('role', 'status');
+  reel.replaceChildren(...(head ? [head] : []), line);
+}
+async function board() {
+  const [{ createTrek }, { createEncounter }, { createClash }, { createGauge }, { createCounter }, { createBench }, { createDeeds }, { createChart }, { createValve }, { createJourney }, { createCarillon }, { createGlide, dip }, { createStones }, { createChimes }, { createMarket }, { createSide }, { createSideProps, relaySolids }, { createHousing }, { createPastime }, { createRooms }, { rooms, within, overlook }, { roomScript, roomExtras }, rules, { createLife }, { lifeSolids, scope }, { createPassers }, { createScore }, { createSatchel }, , { createStage }, { buildProps }, { createNight }, { createAlbum }] = await Promise.all([
+    import('./trek.js'),
+    import('./encounter.js'),
+    import('./clash.js'),
+    import('./gauge.js'),
+    import('./counter.js'),
+    import('./bench.js'),
+    import('./deeds.js'),
+    import('./chart.js'),
+    import('./valve.js'),
+    import('./journey.js'),
+    import('./carillon.js'),
+    import('./glide.js'),
+    import('./stones.js'),
+    import('./chimes.js'),
+    import('./market-tune.js'),
+    import('./side-run.js'),
+    import('./side-props.js'),
+    import('./rooms-run.js'),
+    import('./pastime.js'),
+    import('./rooms.js'),
+    import('./rooms-plan.js'),
+    import('./rooms-words.js'),
+    fetch(new URL('../../shared/stats/stats-rules.json', import.meta.url)).then((r) => r.json()),
+    import('./life-run.js'),
+    import('./life-plan.js'),
+    import('./passers.js'),
+    import('./score.js'),
+    import('./satchel.js'),
+    import('./life-props.js'),
+    import('./scene-run.js'),
+    import('./scene-props.js'),
+    import('./night-run.js'),
+    import('./album.js'),
+  ]);
+  // 走近才載入的人、物件和怪物，同樣先備妥著色器。
+  const admit = (root, appear) => {
+    // 現身的東西要重新挑選實例，否則鏡頭不動時只有影子。
+    arrivals.push([root, () => ((dirty = true), scenery.revision++, appear())]);
+    settle();
+  };
+  const made = await createTrek({ scene, camera, sun: light.sun, admit });
+  made.ground.piles(realms.piles);
+  const glowing = [0, 0, 0, 0, 0];
+  carillon = createCarillon({
+    strike: (i) => (glowing[i] = 1),
+    bell: (hz) => clash.rumble.toll(hz),
+    unbar: (k) => (spire.unbar(k), k >= 1 && (gateway.open = true)),
+    creak: () => (clash.ring('crack', { pitch: 0.32, gain: 1 }), tell('五聲都響了。孤塔的門正在打開', 'All five bells have rung. The tower door is opening')),
+    done: () => tell('塔門開了。回城找柯林', 'The tower stands open. Return to Corin in the city'),
+  });
+  warpHome = dip;
+  deeds ??= createDeeds({ bells: { hold: () => carillon.hold(), play: (wait) => carillon.play(wait) }, shared: () => shared, clash: () => clash, stage: () => meet.stage, tell, pack: () => host.packed(), valve: (job) => (release(), valve.show(job)), formal: arrival.formal, ride: async () => (release(), !!(await journey?.board())), glide: (id, back) => (release(), !!glide?.ride(id, back)), folk: () => trek?.folk, stones: () => stones, pass: (spot, then) => (release(), dip(() => (trek.to(spot, spot.look), then?.()))) });
+  // 城鎮日常：補給箱、屋門、街頭動物、二十五行和小屋。
+  album ??= createAlbum();
+  daily ??= createLife({
+    live: async (deal) => (await systems).live(deal),
+    life: () => shared?.life ?? blankLife(),
+    view: () => errands.view(),
+    has: (id) => shared?.has(id) ?? 0,
+    gear() {
+      const p = shared?.pack ?? {},
+        { worn = null, owned = {} } = shared?.rack ?? {},
+        { hero } = clash.duel;
+      return { worn, top: Object.values(owned).some((o) => o.level >= 10), dull: !!worn && owned[worn].left < arms[worn].wear / 5, boots: !!p.boots, treads: !!p.treads, bracers: !!p.bracers, goggles: !!p.goggles, clasp: !!p.clasp, cloak: !!p.cloak, oil: hero.oil > 0 };
+    },
+    tell,
+    ring: (name, o) => clash.ring(name, o),
+    bell: (hz) => clash.rumble.toll(hz),
+    flute: (hz, len) => clash.rumble.flute(hz, len, 1),
+    play: (kind, song) => (release(), pastime.play(kind, song)),
+    counter: (who) => (release(), counter.show(who)),
+    eat: (big) => clash.duel.eat(big),
+    // 手上的武器還剩幾成耐久。隨身佩劍不會磨損，傳回 null。
+    wear() {
+      const { worn = null, owned = {} } = shared?.rack ?? {};
+      return worn ? owned[worn].left / arms[worn].wear : null;
+    },
+    restore: async (share) => (await systems).restore(share),
+    warm: () => (clash.duel.hero.hp = clash.duel.hero.max),
+    snap: (who, name, id) => snap(who, name, id),
+    prints: album,
+    sip: (long) => clash.duel.sip(long),
+    pass: (spot) => dip(() => trek.to(spot, spot.look)),
+    stuck: () => (clash.engaged ? ['附近還有敵人，車夫不肯走', 'The driver won’t leave with enemies nearby'] : null),
+    yard: () => shared?.kiln.goggles || shared?.quarry.treads || shared?.tide.boots || !!shared?.flask || meet?.stage === 'ready',
+    blink: (then) => dip(then),
+    peer: (on) => trek.peer(on ? scope : null),
+    climb: (o, up) => (release(), trek.rung(o, up), true),
+    watch: (id) => theatre.play(id),
+    watchmen: () => nightfall?.men ?? [],
+    perch: (p, look) => trek.perch(p, look),
+    animals: () => fauna?.animals ?? [],
+    moved: () => housing.moved(),
+    after: (s, fn) => setTimeout(() => afoot() && fn(), s * 1000),
+    flash() {
+      const el = Object.assign(document.createElement('div'), { id: 'shutter' });
+      document.body.append(el);
+      el.addEventListener('animationend', () => el.remove());
+      setTimeout(() => el.remove(), 900);
+    },
+  });
+  // 支線。留在世界裡的東西走近才搭。
+  errands ??= createSide({ shared: () => shared, stage: () => meet.stage, tell, ring: (name, o) => clash.ring(name, o), now: () => performance.now(),
+    hour: () => hour,
+    turn: (next) => (next === 'noon' ? turn(0, false, true) : turn(+next)),
+    noon: () => noon,
+    play: (kind) => (release(), pastime.play(kind)),
+    crafted: (kind, quality) => daily.crafted(kind, quality),
+    duel: () => clash.duel,
+    go: (id) => housing.go(id),
+    blink: (then) => dip(then),
+    pass: (spot) => dip(() => trek.to(spot, spot.look)),
+    eat: () => clash.duel.eat(),
+    mend(cure) {
+      const { hero, ill } = clash.duel;
+      hero.hp = hero.max;
+      if (cure) for (const id of Object.keys(ailments)) ill.clear([id]);
+      clash.supply();
+    },
+    menu: async () => (await systems).open('profile'),
+    peer: (on) => trek.peer(on ? overlook : null),
+    cabin: () => daily.cabin,
+    caption: (zh, en) => (zh ? tell(zh, en) : null),
+    bell: (hz) => clash.rumble.toll(hz),
+    flute: (hz, len) => clash.rumble.flute(hz, len, 1),
+    pay: async (n) => (await systems).spendCol(n),
+    restore: async (share) => (await systems).restore(share),
+  });
+  made.ground.add([...relaySolids(), ...lifeSolids()]);
+  const dwelling = () => ({ ...errands.view(), life: daily.life, prints: album });
+  // 推得開門的八間屋子。
+  const chambers = createRooms({ scene, admit, extras: roomExtras });
+  housing ??= createHousing({
+    trek: () => made,
+    rooms: chambers,
+    state: dwelling,
+    cabin: () => daily.cabin,
+    shut: (id) => (clash.engaged ? ['附近還有敵人，不能進屋', 'You can’t go in with enemies nearby'] : errands.shut(id)),
+    tell,
+    ring: (name, o) => clash.ring(name, o),
+    scripts: (id) => roomScript(id, errands.view()),
+    entered: (id) => (errands.entered(id), daily.entered(id)),
+  });
+  // 路人繞開站在街上的熟面孔。
+  const standing = people.map((p) => ({ x: p.x, y: -p.z }));
+  nightfall ??= createNight({
+    folk: () => trek.folk,
+    height: (p) => made.ground.heightAt(p),
+    view: () => errands.view(),
+    lurking: () => errands.lurking,
+    forge: people.find((p) => p.id === 'marla'),
+    ring: (name, o) => clash.ring(name, o),
+    glimpsed: () => daily.act('life:glimpse'),
+  });
+  passers ??= createPassers({ scene, camera, height: made.ground.heightAt, small: matchMedia('(pointer: coarse)').matches, view: () => errands.view(), english: () => en });
+  score ??= createScore(() => (prefs.muted ? 0 : prefs.music / 100));
+  // 小劇場。人和動物走近才就位，字幕浮在畫面上方，不擋走路。
+  theatre ??= createStage({
+    view: () => daily.now,
+    folk: () => trek.folk,
+    zoo: () => fauna,
+    ground: made.ground,
+    eye: () => (!afoot() || housing.room || zoneOf(trek.at) !== 'city' ? null : trek.at),
+    seen(p) {
+      const { position: eye, rotation } = camera,
+        x = p.x - eye.x,
+        z = p.z - eye.z;
+      return Math.hypot(x, z) < 55 && x * -Math.sin(rotation.y) + z * -Math.cos(rotation.y) > -1;
+    },
+    aim: () => meet.wanted,
+    props(list, spot) {
+      const body = buildProps(scene, list),
+        key = JSON.stringify(list);
+      body.spot = { x: spot.x, y: made.ground.heightAt(spot) ?? 0, z: spot.z, yaw: spot.yaw };
+      body.root.name = 'floor43_scene_' + key.length;
+      body.root.visible = false;
+      body.plant(body.spot, spot.yaw, light.sun);
+      body.root.updateMatrixWorld(true);
+      admit(body.root, () => body.gone || trek.folk.prop(body, true));
+      return body;
+    },
+    drop(body) {
+      body.gone = true;
+      trek.folk.prop(body, false);
+      body.root.removeFromParent();
+      body.dispose();
+    },
+    line: subtitle,
+    done: (id) => daily.act('life:seen:' + id),
+    busy: () => meet.open || trek.at.high || clash.engaged || pastime.open || counter.open || satchel.open || stones.moving || housing.moving,
+    blink: (then) => dip(then),
+    bell: (hz) => clash.rumble.toll(hz),
+    ring: (name, o) => clash.ring(name, o),
+    english: () => en,
+  });
+  const keepsakes = createSideProps({ scene, ground: made.ground, admit, side: errands, daily });
+  leftovers = keepsakes;
+  // 路石之間的傳送。黑幕和滑索共用一張。
+  stones ??= createStones({
+    at: () => trek.at,
+    keep: () => shared?.spire ?? {},
+    busy: () => (clash.dead ? 'down' : inHall(trek.at) ? 'boss' : clash.engaged ? 'combat' : ''),
+    move: (spot) => trek.to(spot, spot.look),
+    prepare: () => clash.foes.keep.ready(),
+    search: location.search,
+  });
+  pastime ??= createPastime({
+    get en() {
+      return en;
+    },
+    sound: (name, o) => clash.ring(name, o),
+    note: (hz) => clash.rumble.flute(hz, 0.34, 1),
+    close: () => canvas.focus({ preventScroll: true }),
+  });
+  chimes ??= createChimes({
+    get en() {
+      return en;
+    },
+    bell: (hz) => clash.rumble.toll(hz),
+    done: () => deeds.tuned(),
+    close: () => canvas.focus({ preventScroll: true }),
+  });
+  valve ??= createValve({
+    get en() {
+      return en;
+    },
+    turn: (job, k, good) => (job === 'wedge' ? clash.heave(k, good) : clash.foes.kiln.turn(k / 3)),
+    sound: (name, o) => clash.ring(name, o),
+    done: (job) => (job === 'wedge' ? (clash.duel.pry(), deeds.done('wedge')) : (clash.duel.shut(), deeds.done('valve'))),
+    close: () => canvas.focus({ preventScroll: true }),
+  });
+  counter ??= createCounter({
+    get en() {
+      return en;
+    },
+    pack: () => shared.pack,
+    realms: () => shared.lit,
+    side: () => shared.side,
+    buy: async (who, id) => (await systems).buy(who, id),
+    sell: async (who, id) => (await systems).sell(who, id),
+    have: (id) => shared.has(id),
+    rations: (id) => shared.life.rations[id] ?? 0,
+    done: (id) => id === 'meal' && clash.duel.eat(),
+    sound: (name) => clash.ring(name),
+    close: () => canvas.focus({ preventScroll: true }),
+  });
+  satchel ??= createSatchel({
+    get en() {
+      return en;
+    },
+    pack: () => shared.pack,
+    bag: () => shared.life.bag,
+    outfit: () => shared.life.outfit,
+    zone: () => zoneNow(),
+    use: carryUse,
+    outfitTo: rig,
+    async refit(id, slot, have) {
+      if (clash.engaged) return ['附近還有敵人，不能換裝', 'You can’t change with enemies nearby'];
+      const ok = await daily.act(`life:refit:${id}:${slot}`, have);
+      host.packed();
+      return ok;
+    },
+    manual: async () => {
+      const ok = await daily.act('life:manual');
+      host.packed();
+      return ok;
+    },
+    sound: (name) => clash.ring(name),
+    close: () => canvas.focus({ preventScroll: true }),
+  });
+  bench ??= createBench({
+    get en() {
+      return en;
+    },
+    rack: () => shared.rack,
+    col: () => shared.pack.col,
+    has: (id) => shared.has(id),
+    realms: () => shared.lit,
+    smith: async (verb, key) => (await systems).smith(verb, key),
+    sound: (name, o) => clash.ring(name, o),
+    close: () => canvas.focus({ preventScroll: true }),
+  });
+  meet ??= createEncounter({
+    side: errands,
+    life: daily,
+    get en() {
+      return en;
+    },
+    release,
+    focus: () => canvas.focus({ preventScroll: true }),
+    tell,
+    pay: async (name) => (await systems).pay(name),
+    check: async () => (await systems).check(),
+    bounty: async () => (await systems).bounty(),
+    counter: (who) => (release(), counter.show(who)),
+    bench: () => (release(), bench.show()),
+    gift: (what) => deeds.gift(what),
+    lit: () => shared?.lit ?? [],
+    board: () => deeds.board(),
+    read: (what) => deeds.read(what),
+    script: (id, stage) => deeds.script(id, stage) ?? housing.script(id),
+    room: (deed) => errands.room(deed),
+    route: (at, goal) => housing.route(at, goal) ?? deeds.route(at, goal),
+    chimes: () => (release(), chimes.show()),
+    warp(id) {
+      release();
+      const why = stones.request(id);
+      if (why) tell(...why);
+    },
+    around: (at) => (at.high ? daily.around(at) : within(at) ? housing.around(at) : [...housing.around(at), ...errands.around(at), ...daily.around(at), ...deeds.around(at)]),
+    place: (stage) => deeds.place(stage),
+    tally: (stage) => deeds.tally(stage),
+  });
+  const rank = () => shared?.rank ?? { level: 56, exp: 0, name: 'PLAYER' };
+  gauge = createGauge({
+    get en() {
+      return en;
+    },
+    get pad() {
+      return hud;
+    },
+    name: () => rank().name,
+    exp: () => rank().exp,
+    marks: () => meet.marks,
+    goggles: () => clash.duel.hero.goggles,
+    watch: () => !!shared?.pack.watch,
+    sights: () => deeds.sights(made.at, made.ground),
+    mess: () => daily?.mess.view ?? [],
+    flask: () => !!shared?.flask,
+    haven: () => deeds.haven(made.at).name,
+    press: fight,
+    revive() {
+      const spot = deeds.haven(trek.at);
+      clash.revive();
+      host.packed();
+      trek.to(spot, spot.look);
+      canvas.focus({ preventScroll: true });
+    },
+  });
+  clash = createClash({
+    scene,
+    camera,
+    sun: light.sun,
+    trek: made,
+    admit,
+    rules,
+    gauge,
+    host: {
+      level: () => rank().level,
+      quiet: () => !motion,
+      hitRealm: (i, hit) => realms.hit(i, hit, motion, false),
+      sound: () => prefs,
+      flask: () => !!shared?.flask,
+      goggles: () => clash.duel.hero.goggles,
+      spend: (id) => shared?.spend(id),
+      deed: (what, id) => deeds.done(what, id),
+      async earn(gain) {
+        if (gain.exp) daily.felled();
+        await shared?.earn(gain.exp && errands.zeal > 1 ? { ...gain, exp: Math.round(gain.exp * errands.zeal) } : gain);
+        const lv = rank().level;
+        if (lv <= clash.duel.hero.level) return;
+        clash.raise(lv);
+        gauge.rank(lv);
+      },
+    },
+  });
+  made.fight = clash;
+  made.missed = (how) => how === 'slip' && (clash.ring('hit', { pitch: 0.5, gain: 0.5 }), tell('踩空了。順著瓦坡滑回街上', 'You miss the boards and slide down the tiles to the street'));
+  journey = createJourney({
+    trek: made,
+    clash,
+    gauge,
+    host: {
+      get en() {
+        return en;
+      },
+      get pad() {
+        return hud;
+      },
+      done: () => deeds.done('gate'),
+    },
+  });
+  market = createMarket({ flute: (hz, len, k) => clash.rumble.flute(hz, len, k), whole: () => !!shared?.spire.cleared, quiet: () => meet.open || chimes.open || clash.engaged || !!carillon.pending });
+  glide = createGlide({ trek: made, clash, host: { wind: (v) => clash.rumble.rail(v * 0.45) } });
+  const chart = createChart(gauge.root),
+    // 四十五公尺內看得到的怪物。藤牆和管子是地形，不算。
+    crowd = (at) => clash.duel.foes.filter((q) => !['dead', 'bound'].includes(q.state) && !['hedge', 'pipe', 'relief'].includes(q.kind) && Math.hypot(q.x - at.x, q.z - at.z) < 45).map((q) => ({ x: q.x, z: q.z, mended: q.mended, big: q.plan.boss }));
+  // 配樂跟著人在哪裡、和誰打。
+  const fluted = people.find((p) => p.id === 'hazel');
+  const orchestra = (at) => {
+    if (!clash.audio) return;
+    score.begin(clash.audio);
+    const { duel } = clash,
+      lord = duel.foes.find((q) => q.plan.boss && !['bound', 'dead', 'return'].includes(q.state)),
+      foot = housing.street ?? at;
+    score.update(
+      {
+        zone: zoneOf(foot), room: !!housing.room, indoors: indoors(at), dead: clash.dead, egg: duel.raid.stage === 'egg',
+        // 小屋裡有銅匣，清晨的鐘、編鐘和小遊戲都要聽得清楚。
+        quiet: housing.room === 'cabin' || errands.dawning || chimes.open || pastime.open || !!carillon.pending,
+        boss: lord && { kind: lord.kind, share: lord.hp / lord.max, move: lord.move?.plan, t: lord.t },
+      },
+      { hour, whole: !!shared?.spire.cleared, near: Math.hypot(fluted.x - foot.x, fluted.z - foot.z) < 46 },
+    );
+  };
+  survey = (dt) => {
+    const { at, facing } = made,
+      { stage } = meet;
+    // 領到五境工圖才有小地圖。直達網址不走劇情，直接給。
+    chart.draw(dt, prefs.radar && !within(at) && (!arrival.formal || stage === 'ready' || pastAct1(stage)), at, facing, () => ({ ground: made.ground, folk: people, foes: crowd(at), aim: meet.aim(at), errand: errands.goal(at)?.spot, pins: daily.flags, stashes: [...(errands.charted ? deeds.stashes() : []), ...daily.spots] }));
+    errands.update(dt, at);
+    trek.folk.appear('runner', errands.lurking);
+    daily.update(dt, zoneOf(at) === 'city', housing.room ? null : at, zoneOf(at), ['swim', 'ice'].includes(clash.duel.tide.mode) ? clash.duel.tide.mode : null);
+    trek.drift = daily.mess.sway(performance.now() / 1000);
+    // 進了境域，換上那裡非穿不可的裝備。
+    if (zoneNow() !== dressed) host.packed();
+    {
+      // 人在樓上時，窗外的街上照樣有人走。
+      const foot = housing.street ?? at;
+      passers.update(dt, zoneOf(foot) === 'city', foot, hour, standing, noon);
+      nightfall.update(dt, zoneOf(foot) === 'city' && !housing.room ? foot : null);
+    }
+    clash.duel.hero.merry = daily.merry;
+    clash.duel.rail.flagged = errands.lane;
+    // 武器磨掉的耐久，打完這一場或攢到六十才寫一次。
+    const nick = clash.chipped();
+    dulled += nick;
+    if (nick) shared?.blunt(nick);
+    if (dulled && (dulled > 60 || !clash.engaged)) shared?.blunt((dulled = 0), true);
+    if (keepsakes.advance(at)) dirty = true;
+    theatre.update(dt);
+    made.awake = !!shared?.lit.includes('wood');
+    carillon.update(dt);
+    for (const [i, k] of glowing.entries()) if (k) spire.pulse(i, (glowing[i] = k < 0.01 ? 0 : k * Math.exp(-1.5 * dt)));
+    deeds.muster(at);
+    deeds.rest(at);
+    stones.step(dt);
+    const shade = by('dip');
+    housing.step(dt);
+    if (chambers.update(dt, hour, dwelling())) dirty = true;
+    const dark = stones.moving ? stones.dark : housing.dark;
+    if (dark || shade.style.opacity) shade.style.opacity = dark || '';
+    market.update(dt, at);
+    orchestra(at);
+  };
+  // 先備妥著色器再現身，走動途中不會停住。
+  arrivals.push([made.root, () => ((dirty = true), made.appear())]);
+  return made;
+}
+// 現在算哪一境。塔裡不自動換裝。
+const zoneNow = () => (!trek || indoors(trek.at) || housing?.room ? 'city' : (zoneOf(trek.at) ?? 'city'));
+// 換成第幾組。打鬥中不換。
+async function rig(id) {
+  if (clash.engaged) return ['附近還有敵人，不能換裝', 'You can’t change with enemies nearby'];
+  const ok = await daily.act('life:outfit:' + id);
+  if (ok) host.packed(true);
+  return ok;
+}
+// 隨身包裡的東西用一次。傳回布林，或傳回不能用的原因。
+async function carryUse(id) {
+  if (id === 'tea' || id === 'brew') return daily.act('life:brew:' + id);
+  if (id === 'cure') return fight0('cure') || ['身上沒有異常狀態', 'Nothing to cure right now'];
+  if (id === 'nut') return satchel.shut(), fight('nut');
+  const why = clash.dead || inHall(trek.at) ? ['圓廳裡用不了轉移', 'Teleports don’t work in the Crown Hall'] : clash.engaged ? ['附近還有敵人，不能傳送', 'You can’t travel with enemies nearby'] : zoneNow() === 'city' && !indoors(trek.at) ? ['你已經在城裡了', 'You are already in the city'] : null;
+  if (why) return why;
+  if (!shared.pack[id]) return false;
+  satchel.shut();
+  shared.spend(id);
+  clash.ring('crystal');
+  tell('轉移：五梭城', 'Teleport: City of Five Shuttles');
+  const { spot } = portals.find((o) => o.id === 'plaza');
+  warpHome(() => trek.to(spot, spot.look));
+  return true;
+}
+const fight0 = (name) => clash.command(name);
+let warpHome = (fn) => fn();
+// 步行時的一個戰鬥動作。回傳有沒有做成。
+function fight(name) {
+  if (glide?.on) return false;
+  if (journey?.on) return journey.press(name.replace('-off', ''), !name.endsWith('-off'));
+  if (!afoot() || !clash || meet.open || counter.open || bench.open || satchel.open || valve.open || chimes.open || pastime.open || errands.dawning || stones.moving || housing.moving || housing.room || clash.dead) return false;
+  // 附近沒有怪物時，滑鼠左鍵留給轉鏡頭。
+  if (name === 'attack' && !hud && !clash.hot) return false;
+  // 沒拔劍也沒有敵人時，閃避鍵用來跳。
+  if (name === 'dodge' && !clash.hot && !clash.duel.hero.armed) return trek.hop();
+  // 觸控沒有鎖定鍵，出手時自動鎖定最近的對手。
+  if (hud && ['attack', 'skill', 'burst'].includes(name) && !clash.focus) clash.command('lock');
+  return clash.command(name, trek.wayOf(keys));
+}
+// 由目前看的地方走起。spot 是存檔裡上次走到的位置。
+async function walk(spot = null) {
+  if (boarding || !opened) return;
+  boarding = true;
+  by('walk').disabled = true;
+  if (!trek) tell('正在載入角色', 'Loading the character');
+  try {
+    trek ??= await board();
+    const located = !!address || shop >= 0,
+      // 走開過的鏡頭和指定的門牌就地走起，其餘從機位的起點出發。
+      from = spot ?? (located || (place.roamed && !atlas) ? { ...camera.position } : null),
+      look = spot?.yaw ?? camera.rotation.y,
+      plan = setOut(current.id, from);
+    if (atlas || located || current.id !== plan.id) go(plan.id);
+    const p = plan.spot ?? { x: camera.position.x, y: 0, z: camera.position.z };
+    if (gateway.open && indoors(p)) await clash.foes.keep.ready();
+    if (!trek.begin(p, plan.here ? look : camera.rotation.y)) throw Error('no ground near ' + plan.id);
+    // 觸控按鍵晚一步才到，互動先接上。
+    meet.begin(trek, null);
+    if (plan.afar) tell(...(gateway.open ? ['先從水門出發。踏冰渡海，塔門已經開了', 'Starting at the Water Gate. Cross the sea on ice. The tower door is open'] : ['先從水門出發。踏冰可以渡海，塔門要等五境打通才會開', 'Starting at the Water Gate. You can cross the sea on ice. The tower door opens once all five realms are clear']));
+    else by('notice').hidden = true;
+    document.body.classList.add('afoot');
+    clash.level(shared?.rank.level ?? 56);
+    host.packed();
+    deeds.resume();
+    errands.resume();
+    gauge.root.classList.toggle('calm', !motion);
+    gauge.begin();
+    document.body.classList.remove('clean');
+    if (matchMedia('(pointer: coarse)').matches) {
+      const { mountTouch } = await import('./trek.js');
+      const mounted = await mountTouch(actionAdapter(host.controls), (dx, dy) => trek.turn(dx, dy)).catch((e) => console.error('[floor-043] touch', e));
+      if (afoot()) hud = mounted;
+      else mounted?.destroy();
+    }
+    document.body.classList.toggle('pad', !!hud);
+    if (hud) {
+      meet.begin(trek, hud);
+      gauge.begin();
+    }
+    release();
+    wording();
+    resize();
+    settle();
+  } catch (e) {
+    console.error('[floor-043] walk', e);
+    if (afoot()) halt();
+    tell('角色載入失敗，仍可瀏覽地圖', 'The character failed to load. The map still works');
+  } finally {
+    boarding = false;
+    by('walk').disabled = false;
+  }
+}
+// 回到地圖瀏覽，鏡頭留在原地。
+function halt() {
+  journey?.quit();
+  carillon?.finish();
+  glide?.quit();
+  counter.shut();
+  bench.shut();
+  shared?.blunt(0, true);
+  valve.shut();
+  chimes.shut();
+  meet.leave();
+  gauge.leave();
+  if (document.pointerLockElement) document.exitPointerLock();
+  shared?.walked(housing?.street ?? trek.at);
+  trek.end();
+  leftovers?.hide();
+  theatre?.dismiss(true);
+  housing?.quit();
+  errands?.quit();
+  daily?.quit();
+  passers?.hide();
+  score?.quit();
+  hud?.destroy();
+  hud = null;
+  document.body.classList.remove('afoot', 'pad');
+  release();
+  pivot.copy(camera.position).add(camera.getWorldDirection(new T.Vector3()));
+  wording();
+  resize();
 }
 function change(n) {
   go(views[(views.indexOf(current) + n + views.length) % views.length].id);
 }
 function zoom(f) {
+  if (afoot()) return trek.zoom(1 / f);
   camera.zoom = T.MathUtils.clamp(camera.zoom * f, 0.68, atlas ? 12 : 5);
   camera.updateProjectionMatrix();
   dirty = true;
+}
+function grade(level) {
+  quality = level;
+  budget = quality === 'eco' || (quality === 'auto' && innerWidth < 790) ? 0.67 : 1;
+  resize();
 }
 function show(help) {
   release();
@@ -612,10 +1602,9 @@ function show(help) {
     ])
       qualityList.add(new Option(en ? english : zh, key, false, quality === key));
     qualityList.onchange = () => {
-      quality = qualityList.value;
-      budget = quality === 'eco' || (quality === 'auto' && innerWidth < 790) ? 0.67 : 1;
-      pressure = 0;
-      resize();
+      grade(qualityList.value);
+      prefs.quality = Object.keys(grades).find((k) => grades[k] === quality);
+      writePrefs(store, prefs);
     };
     label.append(qualityList);
     list.append(label);
@@ -636,12 +1625,63 @@ function show(help) {
   canvas.focus();
   panel.showModal();
 }
+// 白天分成清晨和正午。跟著現在的時刻走時，十點到十七點算正午。
+let noon = false;
+function turn(next, live = false, high = live && new Date().getHours() >= 10) {
+  if (!live && light.sky.live) light.sky.follow(false);
+  hour = next;
+  noon = next === 0 && high;
+  evening = hour > 0;
+  light.set(hour, atlas, noon);
+  wording();
+}
+// 合照：鏡頭繞到兩個人面前拍一張，貼成拍立得給你看幾秒。影像收進瀏覽器裡的相冊，存檔只記拍過哪一張。
+function snap(who, name, id) {
+  const p = trek.folk.spot(who),
+    me = trek.at,
+    to = p ?? { x: me.x + Math.sin(trek.facing), z: me.z + Math.cos(trek.facing) },
+    mid = { x: (me.x + to.x) / 2, z: (me.z + to.z) / 2 },
+    away = Math.atan2(to.x - me.x, to.z - me.z),
+    apart = Math.hypot(to.x - me.x, to.z - me.z);
+  // 站在兩人連線的側面，挑沒有牆的那一邊。
+  const reach = Math.max(2.7, apart * 1.15),
+    free = [away + Math.PI / 2, away - Math.PI / 2].find((a) => [1, 1.6, 2.2, reach].every((r) => trek.ground.free(mid.x + Math.sin(a) * r, mid.z + Math.cos(a) * r, 0.2))) ?? away + Math.PI / 2,
+    spot = { x: mid.x + Math.sin(free) * reach, y: me.y + 1.55, z: mid.z + Math.cos(free) * reach };
+  trek.faceTo(Math.atan2(spot.x - me.x, spot.z - me.z));
+  if (p) trek.folk.attend(who, spot);
+  trek.peer({ eye: spot, target: { x: mid.x, y: me.y + 1.05, z: mid.z }, zoom: 1, both: true });
+  dirty = true;
+  // 等人轉過來再按快門。
+  setTimeout(() => {
+    if (!afoot()) return;
+    render(false);
+    const print = document.createElement('figure'),
+      sheet = document.createElement('canvas'),
+      side = Math.min(canvas.width, canvas.height);
+    print.id = 'print';
+    sheet.width = sheet.height = 480;
+    sheet.getContext('2d').drawImage(canvas, (canvas.width - side) / 2, (canvas.height - side) / 2, side, side, 0, 0, 480, 480);
+    if (id) album.keep(id, sheet).then((ok) => ok || tell('瀏覽器不讓存照片，關掉頁面以後就看不到了', 'The browser won’t store photos, so this one is lost when you close the page'));
+    print.append(sheet, Object.assign(document.createElement('figcaption'), { textContent: en ? name[1] : name[0] }));
+    document.getElementById('print')?.remove();
+    document.body.append(print);
+    const flash = Object.assign(document.createElement('div'), { id: 'shutter' });
+    document.body.append(flash);
+    setTimeout(() => flash.remove(), 900);
+    setTimeout(() => print.remove(), 5200);
+    trek.peer(null);
+    if (p) trek.folk.attend(who, null);
+    dirty = true;
+  }, 900);
+}
 const actions = {
   lens: () => {
     compressed = !compressed;
     wording();
   },
   help: () => show(true),
+  walk: () => (afoot() ? halt() : walk()),
+  system: () => systems.then((s) => s.open()).catch(() => {}),
   pick: () => show(false),
   close: () => panel.close(),
   lang: () => {
@@ -653,12 +1693,23 @@ const actions = {
     wording();
   },
   sun: () => {
-    evening = !evening;
-    light.set(evening, atlas);
+    turn((hour + 1) % 3);
+  },
+  // 自動、下雨、放晴輪流換。
+  weather: () => {
+    const next = { auto: 'shower', shower: 'clear', clear: null }[rain.forced ?? 'auto'];
+    rain.force(next);
+    tell(...{ shower: ['下雨', 'Rain'], clear: ['放晴', 'Clear skies'], auto: ['天氣自動變化', 'Weather changes on its own'] }[next ?? 'auto']);
     wording();
   },
+  clock: () => {
+    const on = !light.sky.live,
+      now = light.sky.follow(on);
+    if (on) turn(now, true);
+    else turn(+current.dusk);
+  },
   home: () => go('M01'),
-  reset: () => go(current.id, shop, address, angleMode),
+  reset: () => (afoot() ? trek.home() : go(current.id, shop, address, angleMode)),
   next: () => change(1),
   back: () => change(-1),
   plus: () => zoom(1.28),
@@ -685,10 +1736,14 @@ function pan(dx, dz, dy = 0) {
   }
   const a = camera.rotation.y,
     delta = new T.Vector3(dx * cos(a) + dz * sin(a), dy, -dx * sin(a) + dz * cos(a));
-  const y = footing(current.id, camera.position);
-  if (y !== null && !dy) {
-    const next = footing(current.id, camera.position.clone().add(delta));
-    if (next !== null && camera.position.y - y < 3.25) delta.y = next - y;
+  const y = footing(place.id, camera.position);
+  if (!dy) {
+    const next = footing(place.id, camera.position.clone().add(delta));
+    // 貼著地面走。從城裡走進花海或山地時，自動站到地面上。
+    if (next !== null) {
+      if (y !== null && camera.position.y - y < 3.25 && camera.position.y > y + 0.4) delta.y = next - y;
+      else if (camera.position.y < next + 0.4) delta.y = next + 1.72 - camera.position.y;
+    }
   }
   camera.position.add(delta);
   pivot.add(delta);
@@ -708,14 +1763,34 @@ canvas.onwheel = (e) => {
 };
 canvas.onpointerdown = (e) => {
   canvas.focus();
-  canvas.setPointerCapture(e.pointerId);
+  clash?.wake();
+  if (afoot() && e.pointerType === 'mouse') {
+    if (e.button === 2) fight('guard');
+    // 進入戰鬥後滑鼠歸鏡頭管，移動就能轉，左鍵只管出劍。
+    if (e.button === 0 && !controlled() && fight('attack') && !document.pointerLockElement) canvas.requestPointerLock?.()?.catch?.(() => {});
+    if (document.pointerLockElement) return;
+  }
+  try {
+    canvas.setPointerCapture(e.pointerId);
+  } catch {
+    // 滑鼠剛交給鏡頭鎖定時不能再抓指標，也不需要。
+    return;
+  }
   pointers.set(e.pointerId, e);
 };
 canvas.onpointerup =
   canvas.onpointercancel =
   canvas.onlostpointercapture =
-    (e) => pointers.delete(e.pointerId);
+    (e) => {
+      pointers.delete(e.pointerId);
+      if (afoot() && !(e.buttons & 2)) fight('guard-off');
+    };
+document.addEventListener('pointerlockchange', () => pointers.clear());
 canvas.onpointermove = (e) => {
+  if (document.pointerLockElement === canvas) {
+    if (afoot()) trek.turn(e.movementX * 0.6, e.movementY * 0.6);
+    return;
+  }
   const prev = pointers.get(e.pointerId);
   if (!prev) return;
   pointers.set(e.pointerId, e);
@@ -727,6 +1802,10 @@ canvas.onpointermove = (e) => {
   }
   const dx = e.clientX - prev.clientX,
     dy = e.clientY - prev.clientY;
+  if (afoot()) {
+    trek.turn(dx, dy);
+    return;
+  }
   if (atlas) {
     if (e.buttons === 2) {
       const f = camera.position.distanceTo(pivot) / innerHeight / camera.zoom;
@@ -744,6 +1823,12 @@ canvas.onpointermove = (e) => {
   }
   dirty = true;
 };
+// 試行共用鍵位時，滑鼠攻擊由共用模組送來。
+const controlled = () => prefs.desk;
+// 現在這身裝備是照哪一境換的。
+let dressed = null;
+// 步行時的戰鬥按鍵。
+const moves = { e: 'skill', q: 'burst', ' ': 'dodge', c: 'guard', tab: 'lock', z: 'potion', x: 'crystal', t: 'coat', b: 'salve', y: 'cure', n: 'nut', 1: 'switch', 2: 'wedge', 3: 'rush' };
 canvas.onkeydown = (e) => {
   if (
     panel.open ||
@@ -755,67 +1840,119 @@ canvas.onkeydown = (e) => {
   )
     return;
   const k = e.key.toLowerCase();
+  if (afoot() && journey?.on && k !== 'escape' && k !== 'v') {
+    e.preventDefault();
+    if (!e.repeat) journey.press(k);
+    return;
+  }
+  // 在海上，G 是踏潮靴的急排，別處照舊起風。
+  if (afoot() && k === 'g' && !e.repeat && clash?.command('vent')) return e.preventDefault();
+  if (afoot() && moves[k]) {
+    e.preventDefault();
+    // 牠敲完四聲鐘的時候，第三個鍵換成敲校音叉。
+    if (!e.repeat) fight(k === '3' ? gauge.call : moves[k]);
+    return;
+  }
+  if (afoot() && ['4', '5', '6', 'i'].includes(k)) {
+    e.preventDefault();
+    if (e.repeat || !shared || clash.dead || housing.moving || stones.moving || journey?.on || glide?.on) return;
+    if (k === 'i') return release(), satchel.show();
+    rig(setIds[k - 4]).then((r) => Array.isArray(r) && tell(...r));
+    return;
+  }
   if (['w', 's', 'a', 'd', 'q', 'e', 'shift'].includes(k)) {
     keys.add(k);
     return;
   }
   if (e.repeat) return;
+  if (k === 'escape') {
+    // 不攔下的話，瀏覽器會用同一次 Esc 把剛開的選單關掉。
+    e.preventDefault();
+    actions.system();
+  }
+  if (k === 'v') actions.walk();
+  if (k === 'j') systems.then((s) => s.open('journal')).catch(() => {});
+  if (k === 'f' && afoot()) meet.use({ id: 'world.interact', target: meet.target });
+  if (k === 'h') document.body.classList.toggle('clean');
+  if (k === 'r') actions.reset();
+  // 步行時不用單鍵換機位，免得走到一半被帶走。
+  if (afoot() && k !== 'g' && k !== 'p') return;
   if (['1', '2', '3'].includes(k)) go(['C01', 'S01', 'S03'][Number(k) - 1]);
   if (['7', '8', '9'].includes(k)) go(third[Number(k) - 7]);
   if (['4', '5', '6'].includes(k)) go(sites[Number(k) - 4]);
   if (k === 'arrowright') change(1);
   if (k === 'arrowleft') change(-1);
-  if (fields.includes(current.id)) {
-    if (k === 'n') closely();
-    if (k === 'g') {
-      gust();
-      dirty = true;
-      if (!motion) advance(2.3);
-    }
-  }
+  if (fields.includes(place.id) && k === 'n') closely();
+  if (k === 'g') sendGust();
   if (k === 'p' && inEgg()) toggleEgg();
-  if (k === 'r') go(current.id, shop, address, angleMode);
   if (
     k === 'p' &&
-    ['S02', 'S04', 'S03', 'S05', 'F04', 'F05', 'E01', ...worlds, ...fields].includes(current.id)
+    (onAvenue() ||
+      shop >= 0 ||
+      ['C01', 'S01', 'S02', 'S04', 'S03', 'S05', 'F04', 'F05', 'E01', ...worlds, ...fields].includes(current.id))
   ) {
     motion = !motion;
     dirty = true;
   }
-  if (k === 'p' && isGarden(current.id)) {
+  if (k === 'p' && isGarden(place.id)) {
     modes();
   }
   if (k === 'l' && current.id === 'S06') actions.lens();
-  if (k === 'h') document.body.classList.toggle('clean');
 };
-canvas.onkeyup = (e) => keys.delete(e.key.toLowerCase());
+canvas.onkeyup = (e) => {
+  const k = e.key.toLowerCase();
+  keys.delete(k);
+  if (k === 'c' && afoot()) fight('guard-off');
+  if (k === ' ' && journey?.on) journey.press(k, false);
+};
 canvas.onblur = release;
 window.addEventListener('blur', release);
 document.addEventListener('visibilitychange', () => {
   release();
   last = 0;
-  pressure = 0;
+  governor.ease();
 });
 window.addEventListener('resize', resize);
-let pressure = 0;
+const governor = shareGovernor(),
+  due = cadence(),
+  animatedViews = new Set(['S02', 'S04', 'S03', 'S05', 'F04', 'E01', ...worlds, ...fields]);
 let last = 0,
   lastWave = 0,
-  motion = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  moved = 0,
+  motion = !prefs.quiet;
+const sheet = by('window');
 function frame(now) {
   const frameDt = last ? Math.max(0, (now - last) / 1000) : 0,
     dt = Math.min(0.05, frameDt);
   last = now;
-  if (panel.open || document.hidden) {
+  // 登入動畫還在播時，場景先搭好第一幕，然後停下讓路。
+  if (panel.open || sheet.open || document.hidden || (arrival.pending && opened)) {
     last = 0;
     requestAnimationFrame(frame);
     return;
   }
   advanceEgg(Math.min(0.35, frameDt));
-  if (keys.size) {
+  if (afoot()) {
+    // 換了地方還在準備時先站著等。
+    if (!warming && !cold) {
+      journey?.update(dt);
+      glide?.update();
+      if (trek.advance(dt, keys, motion)) dirty = true;
+      meet.update(trek.at);
+      survey?.(dt);
+      // 打完一會兒就把滑鼠還給玩家。
+      if (document.pointerLockElement && !clash.hot) document.exitPointerLock();
+    }
+    if (trek.speed) stood = now;
+    else if (now - stood > 1500 && (!kept || Math.hypot(kept.x - trek.at.x, kept.z - trek.at.z) > 3)) {
+      kept = trek.at;
+      shared?.walked(housing?.street ?? kept);
+    }
+  } else if (keys.size) {
     const speed =
         (atlas
           ? 830
-          : address || shop >= 0
+          : address || shop >= 0 || onAvenue()
             ? 4.3
             : fields.includes(current.id)
               ? 2.6
@@ -827,28 +1964,7 @@ function frame(now) {
       down = (k) => (keys.has(k) ? speed : 0);
     pan(down('d') - down('a'), down('s') - down('w'), down('e') - down('q'));
   }
-  const coast = ['S02', 'S04', 'S03', 'S05', 'F04', 'E01', ...worlds, ...fields].includes(current.id);
-  if (
-    isGarden(current.id) &&
-    frameDt > 0 &&
-    quality === 'auto' &&
-    motion &&
-    !document.hidden &&
-    !panel.open
-  ) {
-    const slow = frameDt > 0.034,
-      fast = frameDt < 0.019;
-    pressure = slow ? Math.max(0, pressure) + 1 : fast ? Math.min(0, pressure) - 1 : 0;
-    if (budget === 1 && pressure >= 27) {
-      budget = 0.67;
-      pressure = 0;
-      resize();
-    } else if (budget < 1 && innerWidth >= 790 && pressure < -285) {
-      budget = 1;
-      pressure = 0;
-      resize();
-    }
-  }
+  const coast = onAvenue() || shop >= 0 || animatedViews.has(place.id);
   const playing = coast && motion && !document.hidden && !panel.open;
   if (playing) time.value += dt;
   if (motion && !document.hidden && !panel.open) {
@@ -856,18 +1972,199 @@ function frame(now) {
     flow.value += weather() * elapsed;
     tick(elapsed);
   }
-  if (dirty || (playing && now - lastWave >= (isGarden(current.id) ? 1000 / 60 : 40))) {
-    lastWave = now;
-    render(!dirty);
+  // 雲在聚散、地面在變乾時，隔一小段時間換一次光。
+  const { soak } = rain.state;
+  if (rain.advance(place.id, motion ? Math.min(0.35, frameDt) : 0, !!housing?.room) || soak !== rain.state.soak) {
+    if (now - rained > 240) (rained = now), (dirty = true);
   }
+  if (soak > 0.01 && opened && !warming && !cold && !atlas) finish.soak();
+  clash?.drizzle(rain.heard, !!housing?.room);
+  let drawn = true;
+  // 完整的天空編好了，正在淡入。
+  if (light.sky.dawning) dirty = true;
+  let astir = false,
+    pace = 0;
+  const company = fauna || afoot();
+  if (company && motion && !warming && !cold) {
+    // 步行時動物看的是人，不是鏡頭。
+    fauna?.advance(frameDt, afoot() ? trek.eye : camera.position);
+    // 鏡頭剛停下的片刻不接手，拖曳視角途中不必為此多畫一次街景。
+    if (!dirty && !playing && now - moved > 120 && now - lastWave >= 1000 / 31) {
+      pace = Math.max(fauna?.write(camera) ?? 0, afoot() ? 31 : 0);
+      astir = pace > 0 && now - lastWave >= 1000 / pace;
+    }
+  }
+  if ((dirty || playing) && due(now, isGarden(place.id) ? 60 : 25, dirty)) {
+    // 只採用連續繪製的樣本，靜止期間的限幀與休眠不是 GPU 壓力。
+    const continuous = !warming && !cold && now - lastWave <= frameDt * 1000 + 0.5;
+    finish.share = governor.next(continuous ? frameDt : 0, labour, quality, fields.includes(place.id) ? 0.87 : topView(place.id) ? 0 : 0.75);
+    lastWave = moved = now;
+    const start = performance.now();
+    render(!dirty);
+    labour = performance.now() - start;
+  } else if (astir) {
+    lastWave = now;
+    finish.stir(scene, camera, closeView(), address || shop >= 0 ? 'shop' : place.id, [
+      ...(fauna?.patches ?? []),
+      ...(afoot() ? trek.patches(camera) : []),
+    ]);
+    // 間接光開始換新的一份，底圖也要跟著換，不能只換動物周圍。
+    if (finish.restless) dirty = true;
+  } else if (!pace && opened && !warming && !cold && !playing && now - moved > (company && motion ? 160 : 0)) {
+    // 停下來以後補畫十幾幀，把畫面疊細，然後完全停下，不佔用顯示卡。
+    drawn = finish.rest(scene, camera, closeView(), address || shop >= 0 || onAvenue() ? 'shop' : place.id);
+  } else drawn = false;
+  if (!drawn && motion && rain.falling && opened && !warming && !cold && now - drops >= 1000 / 31) finish.replay();
   requestAnimationFrame(frame);
 }
 window.addEventListener('hashchange', () => go(location.hash.slice(1) || 'M01'));
-window.addEventListener('floor43-props-ready', () => {
-  townShadow = null;
-  dirty = true;
+// 街景顯示以後，依次把做好的擺設、動物和城外地形放進來。
+const arrivals = [];
+let settling = null;
+const settle = () => (settling ??= arrange().finally(() => (settling = null)));
+async function arrange() {
+  while (arrivals.length && !warming && !cold) {
+    // 同時到的一起送編譯，背景的執行緒可以同時處理。編好一件亮一件。
+    const batch = arrivals.splice(0).map(([detail, appear]) => {
+      // 地形先按目前位置決定哪些要顯示，再準備。
+      if (detail === land) landscape(camera.position, atlas, place.id, camera);
+      // 只為避免停頓。失敗也要出現，由渲染器在繪製時補編。
+      return [Promise.resolve(finish.warm(scene, camera, closeView(), current.id, { root: detail })).catch(() => {}), appear];
+    });
+    for (const [ready, appear] of batch) {
+      await ready;
+      appear();
+      await breath();
+    }
+  }
+}
+// 開場都到齊以後，把別區的著色器也備好。只做一次，換機位時讓路。
+let foreseen = false;
+// 遠處地標的表皮也是走近才用得到的。
+const skins = () =>
+  worlds.flatMap((id, i) =>
+    (hide(i) ? [hide(i), ...(i ? [] : [pebbly()])].flatMap((skin) => swatches(id, skin).slice(0, 1)) : []).map((o) => {
+      o.userData.where = { x: 895 * Math.sin(i * step), z: -895 * Math.cos(i * step) };
+      return new T.Group().add(o);
+    }),
+  );
+async function foresee() {
+  if (foreseen || !land.visible || arriving) return;
+  foreseen = true;
+  await breath();
+  await finish.afar(scene, camera, closeView(), () => !warming && !cold, () => !keys.size && !pointers.size && performance.now() - moved > 600, [...sample(), ...flowers.understudies(), ...realms.understudies(), ...skins()]).catch((e) => console.warn('[floor-043] afar', e));
+}
+// 晚到的小動物先隱藏，著色器備妥才出現，避免走動途中停頓。
+window.addEventListener('floor43-props-built', ({ detail }) => {
+  const appear = () => {
+    detail.visible = true;
+    // 逐件到齊，陰影分幾幀補上，不必每件都整張重畫。
+    if (opened) scenery.detail++;
+    else scenery.revision++;
+    dirty = true;
+    window.dispatchEvent(new CustomEvent('floor43-props-ready'));
+  };
+  if (gathering) appear();
+  else {
+    arrivals.push([detail, appear]);
+    settle();
+  }
+});
+const host = {
+  canvas,
+  views,
+  name,
+  go,
+  release,
+  help: () => show(true),
+  focus: () => canvas.focus(),
+  get en() {
+    return en;
+  },
+  get current() {
+    return current.id;
+  },
+  get busy() {
+    return panel.open || arrival.pending || !!meet?.open || !!counter?.open || !!bench?.open || !!satchel?.open || !!valve?.open;
+  },
+  get target() {
+    return afoot() ? meet.target : inEgg() ? 'egg' : undefined;
+  },
+  get quality() {
+    return quality;
+  },
+  set quality(level) {
+    grade(level);
+  },
+  get motion() {
+    return motion;
+  },
+  set motion(on) {
+    motion = on;
+    dirty = true;
+    gauge?.root.classList.toggle('calm', !on);
+    modes();
+  },
+  get afoot() {
+    return afoot();
+  },
+  walk,
+  bag: () => (release(), satchel?.show()),
+  // 讀到存檔以後補上等級，打開聲音時順便解鎖音效。
+  ranked: () => clash?.level(shared?.rank.level ?? 56),
+  // 身上的東西或軸木林的進度變了。
+  packed(aloud = false) {
+    if (!shared || !clash) return;
+    const zone = zoneNow(),
+      moved = dressed !== null && dressed !== zone,
+      pack = dress(shared.pack, shared.life?.outfit ?? blankOutfit(), zone),
+      was = clash.stock(pack);
+    dressed = zone;
+    // 換上了什麼，說一聲。
+    if (was && (aloud || moved)) tell(`換上${was[0]}`, `Now wearing: ${was[1]}`);
+    trek?.wield(pack.arm.key);
+  },
+  fighting: () => afoot() && !!clash?.engaged,
+  lit(list) {
+    spire.marks(list);
+    if (list.length === 5 && !carillon?.pending) (spire.unbar(1), (gateway.open = true));
+    dirty = true;
+    deeds?.resume();
+    errands?.resume();
+  },
+  sounding: () => clash?.wake(),
+  controls: {
+    keys,
+    fight,
+    get afoot() {
+      return afoot();
+    },
+    release,
+    zoom,
+    help: () => show(true),
+    reset: () => actions.reset(),
+    walk: () => actions.walk(),
+    hatch: toggleEgg,
+    interact: (e) => meet.use(e),
+    pause: () => (host.motion = !motion, true),
+    gust: sendGust,
+  },
+};
+const systems = new Promise((ready) => window.addEventListener('floor43-open', ready, { once: true }))
+  .then(() => import('./systems.js'))
+  .then((m) => (shared = m.connect(host)));
+systems.catch((e) => {
+  // 共用模組打不開時地圖照常使用，把原因寫在按鈕上。
+  console.error('[floor-043] systems', e);
+  by('system').disabled = true;
+  text.system = ['系統選單載入失敗，請重新整理', 'System menu failed to load. Please refresh'];
+  wording();
 });
 const args = new URLSearchParams(location.search);
+if (!args.has('quality') && prefs.quality !== 'auto') {
+  quality = grades[prefs.quality];
+  budget = quality === 'eco' ? 0.67 : 1;
+}
 if (args.get('quality') === 'high') {
   quality = 'high';
   budget = 1;
@@ -887,8 +2184,14 @@ if (!located) {
   else go(location.hash.slice(1) || 'F01');
 }
 if (entryField >= 0 && args.get('macro') === '1') closely();
-by('loading').hidden = true;
+if (args.get('time') === 'live') actions.clock();
+if (['clear', 'clouds', 'shower'].includes(args.get('weather'))) rain.force(args.get('weather'));
+if (args.get('time') === 'night') turn(2);
 requestAnimationFrame(frame);
+// 塔鐘走動時，靜止的畫面也定期更新天色。
+setInterval(() => {
+  if (light.sky.live) dirty = true;
+}, 20000);
 function adjacent(d) {
   const set = town.filter((q) => q.type === address.type && q.i === address.i);
   visit(set[(set.indexOf(address) + d + set.length) % set.length].id, angleMode);

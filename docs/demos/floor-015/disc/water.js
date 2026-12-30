@@ -1,7 +1,7 @@
 // 圓盤水面：峽灣與海灣（隨潮位升降）、河流與瀑布（沿河床的帶狀網格）。
 // ai_assisted: true
 import * as THREE from 'three';
-import { field, fieldHeight, DISC_R, CORE_R } from './field.js';
+import { field, fieldHeight, FIELD_N as N, CELL, DISC_R, CORE_R } from './field.js';
 import { FIELD_GLSL } from './terrain.js';
 import { applyAir } from './air.js';
 /** 可平鋪的海浪法線＋高度：整數週期的方向波疊加 */
@@ -23,7 +23,21 @@ export class DiscWater {
     const m = new THREE.MeshStandardMaterial({ roughness: 0.09, metalness: 0, transparent: true, depthWrite: false }); m.name = river ? 'disc-river' : 'disc-sea';
     m.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, this.u); applyAir(s, 'vP');
-      s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vP; ${river ? 'attribute vec3 aFlow; varying vec3 vFlow;' : 'uniform float uTide;'}`).replace('#include <project_vertex>', `${river ? 'vFlow = aFlow;' : ''} vP = (modelMatrix * vec4(transformed, 1.0)).xyz; ${river ? '' : 'vP.y = uTide; transformed.y = uTide - modelMatrix[3].y;'}\n#include <project_vertex>`);
+      s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vP; ${river ? 'attribute vec3 aFlow; varying vec3 vFlow;' : 'uniform float uTide; uniform highp sampler2D uH;'}`)
+        .replace('#include <project_vertex>', river
+          ? `vFlow = aFlow; vP = (modelMatrix * vec4(transformed, 1.0)).xyz;\n#include <project_vertex>`
+          : /* glsl */`vP = (modelMatrix * vec4(transformed, 1.0)).xyz;
+            float _wr = length(vP.xz);
+            if (_wr > ${DISC_R.toFixed(1)}) { vP.xz *= ${DISC_R.toFixed(1)} / _wr; _wr = ${DISC_R.toFixed(1)}; }
+            ivec2 _hi = ivec2(clamp((vP.xz + ${DISC_R.toFixed(1)}) / ${CELL.toFixed(8)}, 0.0, ${(N - 1).toFixed(1)}));
+            float _hMin = min(texelFetch(uH, _hi, 0).r,
+              min(min(texelFetch(uH, min(_hi + ivec2(6, 0), ivec2(${N - 1})), 0).r, texelFetch(uH, max(_hi - ivec2(6, 0), ivec2(0)), 0).r),
+                  min(texelFetch(uH, min(_hi + ivec2(0, 6), ivec2(${N - 1})), 0).r, texelFetch(uH, max(_hi - ivec2(0, 6), ivec2(0)), 0).r)));
+            float _drySink = 30.0 * smoothstep(uTide + 3.0, uTide + 8.0, _hMin);
+            float _coreSink = 40.0 * (1.0 - smoothstep(${(CORE_R - 120).toFixed(1)}, ${(CORE_R - 102).toFixed(1)}, _wr));
+            vP.y = uTide - max(_drySink, _coreSink);
+            transformed = vP - modelMatrix[3].xyz;
+            #include <project_vertex>`);
       s.fragmentShader = s.fragmentShader.replace('#include <common>', /* glsl */`#include <common>
         varying vec3 vP; ${river ? 'varying vec3 vFlow;' : ''} uniform sampler2D uWv, uHc; uniform float uTide, uTime, uFoamK, uSkyK; uniform vec3 uDeep, uShal, uCliffRef; ${FIELD_GLSL}
         vec3 wN; float wF, wR, wD; float hc(vec2 w) { return texture(uHc, discUv(w)).r; }`)
@@ -34,7 +48,7 @@ export class DiscWater {
           vec2 q = (texture(uWv, w * 0.061 + vec2(uTime * 0.018, uTime * 0.009)).rg - 0.5) * 0.9 + (texture(uWv, w.yx * 0.023 - vec2(uTime * 0.008, -uTime * 0.011)).rg - 0.5) * 1.1; q += (texture(uWv, w * 0.27 + uTime * 0.05).rg - 0.5) * 0.8 * (1.0 - smoothstep(20.0, 160.0, dist)); vec4 big = texture(uWv, w * 0.0043 + uTime * 0.0012); q += (big.rg - 0.5) * 0.5; float calm = smoothstep(0.0, 1.2, wD); q *= mix(0.25, 1.0, calm) * mix(1.0, 0.35, smoothstep(500.0, 3500.0, dist)); wN = normalize(vec3(q.x * 0.55, 1.0, q.y * 0.55));
           vec3 c = mix(uShal, uDeep, 1.0 - exp(-wD * 0.42)); c *= 0.85 + 0.3 * big.b;
           float n = texture(uWv, w * 0.047 + uTime * 0.012).b, n1 = texture(uWv, w * 0.19 - uTime * 0.02).b; float band = sin(wD * 5.2 - uTime * 1.1 + n * 7.0) * 0.5 + 0.5; float shore = (1.0 - smoothstep(0.0, 1.1, wD)) * smoothstep(0.30, 0.75, band * 0.5 + n1 * 0.6);
-          float cl = 0.0; for (int i = 0; i < 4; i++) { float a = float(i) * 1.5708 + 0.4; cl = max(cl, smoothstep(1.0, 9.0, hc(w + vec2(cos(a), sin(a)) * 9.0) - uTide)); } cl *= smoothstep(0.34, 0.66, n * 0.55 + n1 * 0.55); float cap = smoothstep(0.62, 0.86, texture(uWv, vec2(dot(w, vec2(0.021, 0.013)), dot(w, vec2(-0.052, 0.083))) - uTime * 0.015).b * 0.5 + big.b * 0.45) * calm * (1.0 - smoothstep(60.0, 420.0, dist)) * 0.09; wF = clamp((shore * 0.85 + cl * 0.55 + cap) * uFoamK, 0.0, 0.92) * (1.0 - smoothstep(900.0, 2600.0, dist) * 0.6);
+          float cl = 0.0; for (int i = 0; i < 4; i++) { float a = float(i) * 1.5708 + 0.4; cl = max(cl, smoothstep(1.0, 9.0, hc(w + vec2(cos(a), sin(a)) * 9.0) - uTide)); } cl *= smoothstep(0.60, 0.92, n * 0.55 + n1 * 0.55); float cap = smoothstep(0.62, 0.86, texture(uWv, vec2(dot(w, vec2(0.021, 0.013)), dot(w, vec2(-0.052, 0.083))) - uTime * 0.015).b * 0.5 + big.b * 0.45) * calm * (1.0 - smoothstep(60.0, 420.0, dist)) * 0.09; wF = clamp((shore * 0.85 + cl * 0.55 + cap) * uFoamK, 0.0, 0.92) * (1.0 - smoothstep(900.0, 2600.0, dist) * 0.6);
           diffuseColor = vec4(mix(c, vec3(0.78, 0.82, 0.83), wF), clamp(max(1.0 - exp(-max(wD, 0.0) * 1.9), wF) , 0.0, 1.0)); wR = mix(0.10 + 0.14 * smoothstep(100.0, 2500.0, dist), 0.65, wF);
           // 反射向量沿高度場前進，遇到山崖時以岩色遮住天空反射
           vec3 V = normalize(vP - cameraPosition), Rv = reflect(V, normalize(vec3(wN.x * 0.22, 1.0, wN.z * 0.22))); float occ = 0.0, stp = 9.0; vec3 pp = vP; for (int i = 0; i < 7; i++) { pp += Rv * stp; stp *= 1.75; occ = max(occ, smoothstep(-12.0, 34.0, hc(pp.xz) - pp.y) * (1.0 - 0.13 * float(i))); } gOcc = occ * (1.0 - wF); gIn = smoothstep(${(CORE_R - 94).toFixed(1)}, ${(CORE_R - 12).toFixed(1)}, sqrt(r2) + (big.b - 0.5) * 46.0 * (1.0 - smoothstep(${(CORE_R - 20).toFixed(1)}, ${(CORE_R - 6).toFixed(1)}, sqrt(r2)))); if (r2 > ${((CORE_R - 6) ** 2).toFixed(1)}) gIn = 1.0; }`) // 往核心灣內延伸約 90 公尺淡入，與核心水面自然相接 // 越遠的山崖倒影越淡
@@ -43,7 +57,7 @@ export class DiscWater {
         .replace('vec3 wN;', 'float gOcc = 0.0, gIn = 1.0; vec3 wN;').replace('#include <roughnessmap_fragment>', 'float roughnessFactor = wR;').replace('#include <normal_fragment_maps>', river ? 'normal = normalize(normal + (viewMatrix * vec4(wN.x, 0.0, wN.z, 0.0)).xyz * 0.6);' : 'normal = normalize((viewMatrix * vec4(wN, 0.0)).xyz);')
         .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n{ float fr = 0.03 + 0.97 * pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 5.0); vec3 rc = uCliffRef * (irradiance + 0.35); reflectedLight.indirectSpecular = mix(reflectedLight.indirectSpecular, rc * fr * 0.55, gOcc * 0.88); reflectedLight.directSpecular *= 1.0 - gOcc * 0.8; diffuseColor.a = max(diffuseColor.a, fr * ${river ? 'diffuseColor.a' : 'smoothstep(0.0, 0.25, wD)'}); diffuseColor.a *= gIn; }`);
     };
-    m.customProgramCacheKey = () => `f015-disc-water7-${river ? 1 : 0}`; return m;
+    m.customProgramCacheKey = () => `f015-disc-water8-${river ? 1 : 0}`; return m;
   }
   rivers() {
     const P = [], F = [], I = []; this.falls = [];

@@ -35,13 +35,19 @@ const COPY = {
     btnPlayCopied: '✓ 已複製！貼給 AI 即可潛行試玩',
     claimTitle: (pad, name) => `[Floor Claim] 認領第 ${pad} 層：${name}`,
     statusText: (s, raw) => raw,
-    cardAlt: (h) => `SAO 100 Floors 建造者 @${h} 狀態卡`,
+    cardAlt: (label) => `SAO 100 Floors 建造者 ${label} 狀態卡`,
     tierFounder: 'FOUNDER EDITION // 創始建築師',
+    tierCouncil: 'CARDINAL COUNCIL // 核心維護者',
+    tierSteward: 'CARDINAL COUNCIL // 領域代表',
+    tierEmeritus: 'CARDINAL COUNCIL // 榮譽維護者',
     tierLA: (n) => `LAST ATTACK BONUS × ${n} // 終結者`,
     tierKeeper: 'FLOOR KEEPER // 樓層守護者',
+    tierPioneerFloor: 'FLOOR PIONEER // 初稿先驅',
     tierContrib: 'AINCRAD BUILDER // 貢獻者',
     noBuilders: '找不到符合條件的建造者',
     noFloorsTag: '跨層架構 / 規格貢獻',
+    pioneerTag: (txt) => `先驅 ${txt}`,
+    rfcTag: (n) => `RFC × ${n}`,
     btnCopyCard: '📋 複製 GitHub 貼卡碼',
     btnCopiedCard: '✓ 已複製 Markdown！可直接貼到 Profile',
     playPrompt: (f, pad) => [
@@ -74,13 +80,19 @@ const COPY = {
     btnPlayCopied: '✓ Copied! Paste into any AI to play',
     claimTitle: (pad, name) => `[Floor Claim] Claim Floor ${pad}: ${name}`,
     statusText: (s) => ({ complete: 'Aincrad Gold', beta3d: '3D Playable Beta', review: 'Spec Complete', draft: 'In Progress', open: 'Open' }[s] || 'Open'),
-    cardAlt: (h) => `SAO 100 Floors Builder Card for @${h}`,
+    cardAlt: (label) => `SAO 100 Floors Builder Card for ${label}`,
     tierFounder: 'FOUNDER EDITION // ARCHITECT',
+    tierCouncil: 'CARDINAL COUNCIL // CORE MAINTAINER',
+    tierSteward: 'CARDINAL COUNCIL // DOMAIN STEWARD',
+    tierEmeritus: 'CARDINAL COUNCIL // EMERITUS MAINTAINER',
     tierLA: (n) => `LAST ATTACK BONUS × ${n}`,
     tierKeeper: 'FLOOR KEEPER // TERRITORY CUSTODIAN',
+    tierPioneerFloor: 'FLOOR PIONEER // DRAFT PIONEER',
     tierContrib: 'AINCRAD BUILDER // CONTRIBUTOR',
     noBuilders: 'No matching builders found',
     noFloorsTag: 'Cross-Floor Architecture / Specs',
+    pioneerTag: (txt) => `Pioneer ${txt}`,
+    rfcTag: (n) => `RFC × ${n}`,
     btnCopyCard: '📋 Copy Card Markdown',
     btnCopiedCard: '✓ Markdown Copied! Paste into Profile',
     playPrompt: (f, pad) => [
@@ -113,13 +125,19 @@ const COPY = {
     btnPlayCopied: '✓ コピー完了！AI に貼ってすぐ冒険できます',
     claimTitle: (pad, name) => `[Floor Claim] 第 ${pad} 層 立候補：${name}`,
     statusText: (s) => ({ complete: '🟢 攻略級完成', beta3d: '🟣 3D 実機公開中', review: '🔵 仕様完了・審査中', draft: '🟡 開発中', open: '⬜ 募集中' }[s] || '⬜ 募集中'),
-    cardAlt: (h) => `SAO 100 Floors ビルダー @${h} ステータスカード`,
+    cardAlt: (label) => `SAO 100 Floors ビルダー ${label} ステータスカード`,
     tierFounder: 'FOUNDER EDITION // 創設アーキテクト',
+    tierCouncil: 'CARDINAL COUNCIL // コアメンテナー',
+    tierSteward: 'CARDINAL COUNCIL // 領域代表',
+    tierEmeritus: 'CARDINAL COUNCIL // 名誉メンテナー',
     tierLA: (n) => `LAST ATTACK BONUS × ${n} // LA 称号`,
     tierKeeper: 'FLOOR KEEPER // 階層守護者',
+    tierPioneerFloor: 'FLOOR PIONEER // 初稿パイオニア',
     tierContrib: 'AINCRAD BUILDER // 貢献者',
     noBuilders: '該当するビルダーが見つかりません',
     noFloorsTag: '横断アーキテクチャ / 共通仕様',
+    pioneerTag: (txt) => `先駆 ${txt}`,
+    rfcTag: (n) => `RFC × ${n}`,
     btnCopyCard: '📋 GitHub カード用 Markdown をコピー',
     btnCopiedCard: '✓ コピー完了！Profile README に貼れます',
     playPrompt: (f, pad) => [
@@ -268,32 +286,65 @@ if (spineBtns.length) {
 const FLOOR_DEMOS = {
   1:  { zh: '⚔️ Link Start · 進入 3D 實機試玩', en: '⚔️ Link Start · Play 3D Floor 001', ja: '⚔️ Link Start · 第1層 3D実機をプレイ' },
   3:  { zh: '🌲 Link Start · 進入第 3 層迷霧森林 3D 漫遊', en: '🌲 Link Start · Explore Floor 003 Mist Forest 3D', ja: '🌲 Link Start · 第3層 迷霧の森 3D散策' },
-  5:  { zh: '🍄 Link Start · 進入第 5 層卡爾路因 3D 漫遊原型', en: '🍄 Link Start · Explore Floor 005 Karluin 3D', ja: '🍄 Link Start · 第5層 カルルイン 3D原型' },
+  5:  { zh: '🍄 Link Start · 進入第 5 層卡爾路因 3D 原型（含迷宮）', en: '🍄 Link Start · Explore Floor 005 Karluin 3D & Labyrinth', ja: '🍄 Link Start · 第5層 カルルイン 3D原型（迷宮付）' },
   7:  { zh: '🏟️ Link Start · 試玩第 7 層鬥技場 3D 機關原型', en: '🏟️ Link Start · Play Floor 007 Arena 3D Prototype', ja: '🏟️ Link Start · 第7層 常夏カジノ＆闘技場 3D' },
+  8:  { zh: '🌬️ Link Start · 進入第 8 層風車高台／雲海崖 3D 世界', en: '🌬️ Link Start · Explore Floor 008 Windmill Plateau 3D', ja: '🌬️ Link Start · 第8層 風車高台／雲海崖 3Dワールド' },
   10: { zh: '🎋 Link Start · 進入第 10 層和風竹林 3D 實機', en: '🎋 Link Start · Play Floor 010 Bamboo Forest 3D', ja: '🎋 Link Start · 第10層 和風竹林 3D実機' },
   11: { zh: '🌉 Link Start · 試玩第 11 層載重吊橋互動 Demo', en: '🌉 Link Start · Play Floor 011 Suspension Bridge Demo', ja: '🌉 Link Start · 第11層 荷重吊橋 2Dデモ' },
-  15: { zh: '🌊 Link Start · 進入第 15 層 3D 完整世界', en: '🌊 Link Start · Play 3D Floor 015 World', ja: '🌊 Link Start · 第15層 潮汐塩峡 3Dワールド', enQuery: '?lang=en', jaQuery: '?lang=ja' },
-  16: { zh: '🌿 Link Start · 進入第 16 層 3D 完整世界', en: '🌿 Link Start · Play 3D Floor 016 World', ja: '🌿 Link Start · 第16層 塩脈湿木 3Dワールド', enQuery: '?lang=en', jaQuery: '?lang=en' },
-  20: { zh: '☀️ Link Start · 試玩第 20 層太陽平原 3D／2D Demo', en: '☀️ Link Start · Play Floor 020 Sunlit Plains Demo', ja: '☀️ Link Start · 第20層 太陽平原 3D／2Dデモ' },
+  15: { zh: '🌊 Link Start · 進入第 15 層 3D 完整世界', en: '🌊 Link Start · Play 3D Floor 015 World', ja: '🌊 Link Start · 第15層 潮汐塩峡 3Dワールド', enQuery: '?lang=en', jaQuery: '?lang=en' },
+  16: { zh: '🌿 Link Start · 進入第 16 層濕木雨林與鱷魚王 3D 世界', en: '🌿 Link Start · Play Floor 016 Wetwood & Crocodile King 3D', ja: '🌿 Link Start · 第16層 湿木雨林とワニ王 3Dワールド', enQuery: '?lang=en', jaQuery: '?lang=en' },
+  20: {
+    entry: '3d.html',
+    zh: '☀️ Link Start · 進入第 20 層太陽平原 3D 世界',
+    en: '☀️ Link Start · Play Floor 020 Sunlit Plains 3D',
+    ja: '☀️ Link Start · 第20層 太陽平原 3Dワールド',
+    secondary: { entry: '', zh: '☀️ 第 20 層 2D 機制原型入口', en: '☀️ Floor 020 2D Prototype', ja: '☀️ 第20層 2D 原型入口' }
+  },
+  24: { zh: '⛵ Link Start · 進入第 24 層帕納雷澤與決鬥小島 3D 世界', en: '⛵ Link Start · Play Floor 024 Panareze & Duel Island 3D', ja: '⛵ Link Start · 第24層 パナレーゼ＆決闘小島 3Dワールド' },
   27: { zh: '🐉 Link Start · 進入第 27 層龍眠溪谷真 3D 版', en: '🐉 Link Start · Play Floor 027 Dragon-Sleep 3D', ja: '🐉 Link Start · 第27層 龍眠渓谷 真3D版' },
   28: { zh: '🐺 Link Start · 試玩第 28 層狼之原 3D 嗅跡原型', en: '🐺 Link Start · Play Floor 028 Wolf Plains 3D', ja: '🐺 Link Start · 第28層 狼之原 3D原型' },
   30: { zh: '☔ Link Start · 進入第 30 層 3D 完整世界', en: '☔ Link Start · Play 3D Floor 030 World', ja: '☔ Link Start · 第30層 三十雨鐘 3Dワールド', enQuery: '?lang=en', jaQuery: '?lang=en' },
+  31: { zh: '🏰 Link Start · 進入第 31 層灰石鎮與雙徽要塞 3D 世界', en: '🏰 Link Start · Explore Floor 031 Greystone 3D World', ja: '🏰 Link Start · 第31層 灰石鎮＆双徽要塞 3Dワールド' },
   32: { zh: '🌄 Link Start · 試玩第 32 層藏風谷晨市探索機制原型', en: '🌄 Link Start · Play Floor 032 Morning Market Exploration Prototype', ja: '🌄 Link Start · 第32層 蔵風谷 朝市3D原型', enQuery: '?lang=en', jaQuery: '?lang=en' },
   34: { zh: '🏹 Link Start · 進入第 34 層哨站鎮 3D 世界', en: '🏹 Link Start · Explore Floor 034 Outpost Town 3D', ja: '🏹 Link Start · 第34層 哨站タウン 3D' },
   40: { zh: '⛓️ Link Start · 進入第 40 層監獄都市 3D 試作', en: '⛓️ Link Start · Explore Floor 040 Jaileum 3D', ja: '⛓️ Link Start · 第40層 監獄都市 3D試作' },
   41: { zh: '🏖️ 進入白貓小鎮 3D 漫遊', en: '🏖️ Explore Whitecat Coast in 3D', ja: '🏖️ 白猫の街 3D散策へ', enQuery: '?lang=en', jaQuery: '?lang=en' },
+  43: { zh: '🌸 Link Start · 瀏覽第 43 層星芒花海與孤塔 3D 地圖', en: '🌸 Link Start · Browse Floor 043 Starbloom 3D Map Viewer', ja: '🌸 Link Start · 第43層 星芒花海と孤塔 3Dマップ閲覧' },
   45: { zh: '💧 Link Start · 第 45 層琉璃水都 · 全層探索與澄階上城', en: '💧 Link Start · Floor 045 · Explore Glasswater & the Upper City', ja: '💧 Link Start · 第45層 瑠璃水都 3D探索' },
+  46: { zh: '🐢 Link Start · 挑戰第 46 層無字殿院・倒影戰 3D Boss 切片', en: '🐢 Link Start · Play Floor 046 Wordless Hall 3D Boss Slice', ja: '🐢 Link Start · 第46層 無字殿院 3Dボス戦スライス' },
   47: { zh: '🌸 Link Start · 進入第 47 層繁花之城 3D 世界', en: '🌸 Link Start · Explore Floor 047 Floria 3D', ja: '🌸 Link Start · 第47層 花の街フロリア 3D' },
-  49: { zh: '🏮 Link Start · 試玩第 49 層暗夜交易道互動原型', en: '🏮 Link Start · Play Floor 049 The Duskway Prototype', ja: '🏮 Link Start · 第49層 暗夜交易道 2D原型' },
+  49: { zh: '🏮 Link Start · 進入第 49 層暗夜交易道第三人稱 3D 世界', en: '🏮 Link Start · Play Floor 049 The Duskway 3D World', ja: '🏮 Link Start · 第49層 暗夜交易道 3Dワールド' },
   55: { zh: '🛡️ Link Start · 進入第 55 層格朗札姆 3D 世界', en: '🛡️ Link Start · Explore Floor 055 Grandzam 3D', ja: '🛡️ Link Start · 第55層 鋼鉄の街グランザム 3D' },
   56: { zh: '🪨 Link Start · 進入第 56 層帕尼村 3D 世界', en: '🪨 Link Start · Explore Floor 056 Pani Village 3D', ja: '🪨 Link Start · 第56層 パニ村 3Dワールド' },
   58: { zh: '🌫️ Link Start · 進入第 58 層琉璃汐城 3D 原型', en: '🌫️ Link Start · Explore Floor 058 Glass-Tide Citadel 3D', ja: '🌫️ Link Start · 第58層 瑠璃汐城 3D原型' },
   59: { zh: '🌬️ Link Start · 進入第 59 層丹納克與風之高原 3D 世界', en: '🌬️ Link Start · Explore Floor 059 Danac 3D World', ja: '🌬️ Link Start · 第59層 ダナク風の高原 3D' },
   60: { zh: '🧱 Link Start · 試玩第 60 層築夢之城 3D 建造原型', en: '🧱 Link Start · Play Floor 060 Dreamwright City 3D', ja: '🧱 Link Start · 第60層 築夢之城 3D原型' },
-  68: { zh: '🔔 Link Start · 試玩第 68 層雙鐘開橋機制原型', en: '🔔 Link Start · Floor 068 Twin Bells Mechanism Prototype', ja: '🔔 Link Start · 第68層 双鐘開橋 3D原型', zhQuery: '?intro=1', enQuery: '?intro=1&lang=en', jaQuery: '?intro=1&lang=ja' },
+  61: { zh: '🏯 Link Start · 瀏覽第 61 層賽爾姆堡 3D 白模', en: '🏯 Link Start · Explore Floor 061 Selmburg 3D White-Box', ja: '🏯 Link Start · 第61層 セルムブルグ 3Dホワイトボックス' },
+  68: { zh: '🔔 Link Start · 試玩第 68 層鐸瓦倫雙鐘開橋 3D 原型', en: '🔔 Link Start · Floor 068 Dolvarren Twin Bells 3D Prototype', ja: '🔔 Link Start · 第68層 双鐘開橋 3D原型', zhQuery: '?intro=1', enQuery: '?intro=1&lang=en', jaQuery: '?intro=1&lang=en' },
+  73: { zh: '📚 Link Start · 試玩第 73 層回聲書塔 3D 原型', en: '📚 Link Start · Play Floor 073 Spire of Echoes 3D Prototype', ja: '📚 Link Start · 第73層 回声書塔 3Dプロトタイプ' },
+  74: {
+    entry: 'world/',
+    zh: '🗝️ Link Start · 進入第 74 層卡姆戴特 3D 完整世界',
+    en: '🗝️ Link Start · Explore Floor 074 Kamdet 3D World',
+    ja: '🗝️ Link Start · 第74層 カムデット 3D完全ワールド',
+    enQuery: '?lang=en',
+    jaQuery: '?lang=en',
+    secondary: {
+      entry: '',
+      zh: '🏠 第 74 層補給街與旅舍原型',
+      en: '🏠 Floor 074 Inn Prototype',
+      ja: '🏠 第74層 宿屋原型',
+      enQuery: '?lang=en',
+      jaQuery: '?lang=en'
+    }
+  },
   76: { zh: '⚡ Link Start · 進入第 76 層弧光之層 3D 世界', en: '⚡ Link Start · Explore Floor 076 Arcturia 3D', ja: '⚡ Link Start · 第76層 アークトゥリア 3D' },
   80: { zh: '☁️ Link Start · 進入第 80 層雲層穿破點 3D 世界', en: '☁️ Link Start · Explore Floor 080 Cloudbreak 3D', ja: '☁️ Link Start · 第80層 雲層突破点 3D' },
-  84: { zh: '⭐ Link Start · 進入第 84 層星穹鋼鐵之城 3D 世界', en: '⭐ Link Start · Play 3D Floor 084 World', ja: '⭐ Link Start · 第84層 星穹鋼鉄之城 3D RPG' }
+  84: { zh: '⭐ Link Start · 進入第 84 層星穹鋼鐵之城 3D 世界', en: '⭐ Link Start · Play 3D Floor 084 World', ja: '⭐ Link Start · 第84層 星穹鋼鉄之城 3D RPG' },
+  85: { zh: '💧 Link Start · 進入第 85 層尼德拉特與清流石窟 3D 試玩', en: '💧 Link Start · Play Floor 085 Nidrat & Clearflow Grotto 3D', ja: '💧 Link Start · 第85層 ニドラト＆清流石窟 3Dデモ' },
+  87: { zh: '🏛️ Link Start · 漫遊第 87 層銀蝕大地與摺鋼聖殿 3D 場景展示', en: '🏛️ Link Start · Walk Floor 087 Silverscour 3D Showcase', ja: '🏛️ Link Start · 第87層 銀蝕大地＆摺鋼聖殿 3D展示', enQuery: '?lang=en', jaQuery: '?lang=en' },
+  90: { zh: '🕰️ Link Start · 進入第 90 層蒼穹迴廊 3D 實機世界', en: '🕰️ Link Start · Explore Floor 090 Celestial Corridor 3D World', ja: '🕰️ Link Start · 第90層 蒼穹回廊 3Dワールド' },
+  93: { zh: '🌸 Link Start · 進入第 93 層未曉櫻庭與守誓騎士城 3D 試玩', en: '🌸 Link Start · Play Floor 093 Sakura Court 3D World', ja: '🌸 Link Start · 第93層 未暁桜庭＆守誓騎士城 3Dワールド', enQuery: '?lang=en', jaQuery: '?lang=en' }
 };
 
 function getDemoQuery(demo) {
@@ -301,6 +352,12 @@ function getDemoQuery(demo) {
   if (LANG === 'en') return demo.enQuery || '';
   if (LANG === 'ja') return demo.jaQuery || demo.enQuery || '';
   return demo.zhQuery || '';
+}
+
+function getDemoHref(demo, pad) {
+  const entry = demo?.entry || '';
+  const query = getDemoQuery(demo);
+  return `${BASE}/demos/floor-${pad}/${entry}${query}`;
 }
 
 function selectFloor(f, scrollToAtlas = false) {
@@ -334,9 +391,20 @@ function selectFloor(f, scrollToAtlas = false) {
   const actions = [];
   const demo = FLOOR_DEMOS[f.floor];
   if (demo) {
-    const query = getDemoQuery(demo);
     const label = demo[LANG] || demo.zh;
-    actions.push(`<a class="btn-ivory" href="${BASE}/demos/floor-${pad}/${query}">${label}</a>`);
+    actions.push(`<a class="btn-ivory" href="${getDemoHref(demo, pad)}">${label}</a>`);
+    if (demo.secondary) {
+      const secLabel = demo.secondary[LANG] || demo.secondary.zh;
+      actions.push(`<a class="btn-brass" href="${getDemoHref(demo.secondary, pad)}">${secLabel}</a>`);
+    }
+  } else if (f.has_demo) {
+    const fallbackLabel =
+      LANG === 'en'
+        ? `🎮 Link Start · Play Floor ${pad} Demo`
+        : LANG === 'ja'
+          ? `🎮 Link Start · 第${f.floor}層 実機デモをプレイ`
+          : `🎮 Link Start · 進入第 ${f.floor} 層實機試玩`;
+    actions.push(`<a class="btn-ivory" href="${BASE}/demos/floor-${pad}/">${fallbackLabel}</a>`);
   }
   if (f.folder) {
     actions.push(`<a class="${actions.length ? 'btn-brass' : 'btn-ivory'}" href="${REPO_URL}/tree/main/floors/${f.folder}" target="_blank" rel="noopener">${T.btnView(f.floor)}</a>`);
@@ -427,14 +495,17 @@ document.getElementById('atlas-search')?.addEventListener('input', e => {
 document.querySelectorAll('[data-random-demo]').forEach(btn => {
   btn.addEventListener('click', () => {
     const mode = btn.dataset.randomDemo;
-    const pool = Object.keys(FLOOR_DEMOS).map(Number).filter(n => n !== 11 && n !== 49);
+    const poolSet = new Set(Object.keys(FLOOR_DEMOS).map(Number).filter(n => n !== 11));
+    allFloors.forEach(f => {
+      if (f.has_demo && f.demo_kind !== '2d') poolSet.add(f.floor);
+    });
+    const pool = [...poolSet];
     const pick = pool[Math.floor(Math.random() * pool.length)] || 1;
     const pad = String(pick).padStart(3, '0');
     const demo = FLOOR_DEMOS[pick];
-    const query = getDemoQuery(demo);
     playSaoChime('confirm');
     if (mode === 'launch') {
-      location.href = `${BASE}/demos/floor-${pad}/${query}`;
+      location.href = getDemoHref(demo, pad);
       return;
     }
     const target = allFloors.find(f => f.floor === pick);
@@ -457,36 +528,106 @@ let carouselPaused = false;
 let carouselElapsed = 0;
 const CAROUSEL_MS = 6500;
 
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function builderDisplayName(b) {
+  const dn = String(b?.display_name || '').trim();
+  return dn && dn.toLowerCase() !== String(b?.handle || '').toLowerCase() ? dn : '';
+}
+
+const BADGE_ICON_MAP = {
+  founder: '👑',
+  maintainer: '🛡️',
+  emeritus: '🕊️',
+  steward: '🧭',
+  la: '🏆',
+  rfc: '📜',
+  maintain: '🔧',
+  review: '👀',
+  help: '🤝',
+  code: '💻',
+  audio: '🎵',
+  keeper: '🏰',
+  pioneer: '🌱',
+};
+
 function getBuilderTier(b) {
-  if (b.handle.toLowerCase() === 'waterdolphinkiller') return 'founder';
+  if (String(b.handle || '').toLowerCase() === 'waterdolphinkiller') return 'founder';
+  const mStatus = String(b.maintainer_status || '').toLowerCase();
+  if (mStatus === 'active' || mStatus === 'emeritus') return 'council';
+  if (b.steward_confirmed && Array.isArray(b.steward_domains) && b.steward_domains.length > 0) return 'council';
   if (Array.isArray(b.la_bonuses) && b.la_bonuses.length > 0) return 'la';
-  if (Array.isArray(b.floors) && b.floors.length > 0) return 'keeper';
+  if ((Array.isArray(b.floors) && b.floors.length > 0) || (Array.isArray(b.pioneer_floors) && b.pioneer_floors.length > 0)) return 'keeper';
   return 'contrib';
 }
 
-function getBuilderEmblem(tier) {
+function getBuilderEmblem(tier, b = null) {
   if (tier === 'founder') return '👑';
+  if (tier === 'council') {
+    if (String(b?.maintainer_status || '').toLowerCase() === 'emeritus') return '🕊️';
+    if (!b?.maintainer_status && b?.steward_confirmed) return '🧭';
+    return '🛡️';
+  }
   if (tier === 'la') return '🏆';
-  if (tier === 'keeper') return '🏰';
+  if (tier === 'keeper') return (Array.isArray(b?.floors) && b.floors.length > 0) ? '🏰' : '🌱';
   return '⚔️';
 }
 
-function formatFloorsBrief(floors) {
-  if (!Array.isArray(floors) || !floors.length) return T.noFloorsTag;
-  const tags = floors.map(n => `F${String(n).padStart(3, '0')}`);
-  return tags.length <= 3 ? tags.join(' · ') : `${tags.slice(0, 3).join(' · ')} +${tags.length - 3}`;
+function formatBuilderBadgeIcons(b) {
+  const badges = Array.isArray(b?.badges) ? b.badges : [];
+  const icons = badges.map(k => BADGE_ICON_MAP[k]).filter(Boolean);
+  return icons.slice(0, 5).join('');
+}
+
+function formatFloorsBrief(b) {
+  const floors = Array.isArray(b?.floors) ? b.floors : [];
+  if (floors.length) {
+    const tags = floors.map(n => `F${String(n).padStart(3, '0')}`);
+    return tags.length <= 3 ? tags.join(' · ') : `${tags.slice(0, 3).join(' · ')} +${tags.length - 3}`;
+  }
+  const pfls = Array.isArray(b?.pioneer_floors) ? b.pioneer_floors : [];
+  if (pfls.length) {
+    const tags = pfls.map(n => `F${String(n).padStart(3, '0')}`);
+    const brief = tags.length <= 2 ? tags.join(' · ') : `${tags.slice(0, 2).join(' · ')} +${tags.length - 2}`;
+    return T.pioneerTag(brief);
+  }
+  const rfcs = Array.isArray(b?.rfcs) ? b.rfcs : [];
+  if (rfcs.length) return T.rfcTag(rfcs.length);
+  return T.noFloorsTag;
+}
+
+function getBuilderTierLabel(b, tier) {
+  if (tier === 'founder') return T.tierFounder;
+  if (tier === 'council') {
+    const mStatus = String(b.maintainer_status || '').toLowerCase();
+    const base = mStatus === 'emeritus' ? T.tierEmeritus : (mStatus === 'active' ? T.tierCouncil : T.tierSteward);
+    return (Array.isArray(b.la_bonuses) && b.la_bonuses.length > 0) ? `${base} · LA×${b.la_bonuses.length}` : base;
+  }
+  if (tier === 'la') return T.tierLA(b.la_bonuses.length);
+  if (tier === 'keeper') {
+    return (Array.isArray(b.floors) && b.floors.length > 0) ? T.tierKeeper : T.tierPioneerFloor;
+  }
+  return T.tierContrib;
 }
 
 function sortBuilders(list) {
-  const rank = { founder: 0, la: 1, keeper: 2, contrib: 3 };
+  const rank = { founder: 0, council: 1, la: 2, keeper: 3, contrib: 4 };
   return [...list].sort((a, b) => {
     const ta = rank[getBuilderTier(a)];
     const tb = rank[getBuilderTier(b)];
     if (ta !== tb) return ta - tb;
+    if ((b.level || 1) !== (a.level || 1)) return (b.level || 1) - (a.level || 1);
     const fa = (a.floors || []).length;
     const fb = (b.floors || []).length;
     if (fb !== fa) return fb - fa;
-    return (b.level || 1) - (a.level || 1);
+    return String(a.handle || '').toLowerCase().localeCompare(String(b.handle || '').toLowerCase());
   });
 }
 
@@ -504,9 +645,9 @@ function renderBuilderStage(b, idx, total, animate = true) {
   const copyBtn = document.getElementById('btn-copy-card');
 
   if (tierEl) {
-    tierEl.textContent = tier === 'founder'
-      ? T.tierFounder
-      : (tier === 'la' ? T.tierLA(b.la_bonuses.length) : (tier === 'keeper' ? T.tierKeeper : T.tierContrib));
+    tierEl.textContent = getBuilderTierLabel(b, tier);
+    tierEl.classList.toggle('council', tier === 'council');
+    tierEl.classList.toggle('founder', tier === 'founder');
   }
   if (idxEl) {
     idxEl.textContent = `${String(idx + 1).padStart(2, '0')} / ${String(total).padStart(2, '0')}`;
@@ -514,8 +655,10 @@ function renderBuilderStage(b, idx, total, animate = true) {
   if (cardLink) cardLink.href = `https://github.com/${b.handle}`;
   if (ghBtn) ghBtn.href = `https://github.com/${b.handle}`;
   if (cardImg) {
+    const dn = builderDisplayName(b);
+    const altLabel = dn ? `${dn} (@${b.handle})` : `@${b.handle}`;
     cardImg.src = `${BASE}/cards/${b.handle}.svg`;
-    cardImg.alt = T.cardAlt(b.handle);
+    cardImg.alt = T.cardAlt(altLabel);
   }
   if (quoteEl) {
     const q = (b.quote || '').trim();
@@ -524,13 +667,26 @@ function renderBuilderStage(b, idx, total, animate = true) {
 
   if (chipsEl) {
     const floors = Array.isArray(b.floors) ? b.floors : [];
-    if (!floors.length) {
-      chipsEl.innerHTML = `<span class="builder-floor-chip" style="cursor:inherit;opacity:0.75;">${T.noFloorsTag}</span>`;
-    } else {
-      chipsEl.innerHTML = floors.map(num => {
+    const pioneerFloors = Array.isArray(b.pioneer_floors) ? b.pioneer_floors : [];
+    const rfcs = Array.isArray(b.rfcs) ? b.rfcs : [];
+    const chipParts = [];
+    floors.forEach(num => {
+      const pad = String(num).padStart(3, '0');
+      chipParts.push(`<button type="button" class="builder-floor-chip" data-jump-floor="${num}">F${pad} ↗</button>`);
+    });
+    if (!floors.length && pioneerFloors.length) {
+      pioneerFloors.slice(0, 4).forEach(num => {
         const pad = String(num).padStart(3, '0');
-        return `<button type="button" class="builder-floor-chip" data-jump-floor="${num}">F${pad} ↗</button>`;
-      }).join('');
+        chipParts.push(`<button type="button" class="builder-floor-chip pioneer" data-jump-floor="${num}">🌱 F${pad} ↗</button>`);
+      });
+    }
+    if (rfcs.length) {
+      chipParts.push(`<span class="builder-floor-chip rfc" style="cursor:inherit;">📜 ${escapeHtml(rfcs.slice(0, 3).join(' · '))}</span>`);
+    }
+    if (!chipParts.length) {
+      chipsEl.innerHTML = `<span class="builder-floor-chip" style="cursor:inherit;opacity:0.75;">${escapeHtml(T.noFloorsTag)}</span>`;
+    } else {
+      chipsEl.innerHTML = chipParts.join('');
       chipsEl.querySelectorAll('[data-jump-floor]').forEach(btn => {
         btn.addEventListener('click', () => {
           playSaoChime('confirm');
@@ -547,10 +703,14 @@ function renderBuilderStage(b, idx, total, animate = true) {
     copyBtn.dataset.handle = b.handle;
   }
 
-  if (animate && card3d) {
-    card3d.classList.remove('switching');
-    void card3d.offsetWidth; // trigger reflow for silky glass sweep
-    card3d.classList.add('switching');
+  if (card3d) {
+    card3d.classList.toggle('council', tier === 'council');
+    card3d.classList.toggle('founder', tier === 'founder');
+    if (animate) {
+      card3d.classList.remove('switching');
+      void card3d.offsetWidth; // trigger reflow for silky glass sweep
+      card3d.classList.add('switching');
+    }
   }
 }
 
@@ -581,15 +741,25 @@ function renderBuilderRoster() {
   if (!roster) return;
 
   const q = builderQuery.trim().toLowerCase();
+  const searchTerm = q.startsWith('@') ? q.slice(1) : q;
   filteredBuilders = allBuilders.filter(b => {
     const tier = getBuilderTier(b);
     const matchTab =
       activeBuilderFilter === 'all' ||
       (activeBuilderFilter === 'founder' && tier === 'founder') ||
-      (activeBuilderFilter === 'la' && tier === 'la') ||
-      (activeBuilderFilter === 'keeper' && (tier === 'keeper' || tier === 'la' || tier === 'founder'));
-    const floorsStr = (b.floors || []).map(n => `f${String(n).padStart(3, '0')} ${n}`).join(' ');
-    const matchQ = !q || b.handle.toLowerCase().includes(q) || floorsStr.includes(q);
+      (activeBuilderFilter === 'council' && (tier === 'council' || tier === 'founder')) ||
+      (activeBuilderFilter === 'la' && (tier === 'la' || (Array.isArray(b.la_bonuses) && b.la_bonuses.length > 0))) ||
+      (activeBuilderFilter === 'keeper' && (tier === 'keeper' || tier === 'la' || tier === 'founder' || (Array.isArray(b.floors) && b.floors.length > 0) || (Array.isArray(b.pioneer_floors) && b.pioneer_floors.length > 0)));
+    const allFloorNums = [...(b.floors || []), ...(b.pioneer_floors || [])];
+    const floorsStr = allFloorNums.map(n => `f${String(n).padStart(3, '0')} ${n}`).join(' ');
+    const displayName = builderDisplayName(b);
+    const handleLower = String(b.handle || '').toLowerCase();
+    const roleStr = `${b.maintainer_status || ''} ${(b.steward_domains || []).join(' ')} ${(b.rfcs || []).join(' ')}`.toLowerCase();
+    const matchQ = !searchTerm
+      || handleLower.includes(searchTerm)
+      || (displayName && displayName.toLowerCase().includes(searchTerm))
+      || floorsStr.includes(searchTerm)
+      || roleStr.includes(searchTerm);
     return matchTab && matchQ;
   });
 
@@ -600,15 +770,20 @@ function renderBuilderRoster() {
 
   roster.innerHTML = filteredBuilders.map((b, i) => {
     const tier = getBuilderTier(b);
-    const emblem = getBuilderEmblem(tier);
-    const brief = formatFloorsBrief(b.floors);
+    const emblem = getBuilderEmblem(tier, b);
+    const brief = formatFloorsBrief(b);
+    const badgeIcons = formatBuilderBadgeIcons(b);
+    const displayName = builderDisplayName(b);
+    const primaryLabel = displayName ? escapeHtml(displayName) : `@${escapeHtml(b.handle)}`;
+    const baseSub = displayName ? `@${escapeHtml(b.handle)} · ${escapeHtml(brief)}` : escapeHtml(brief);
+    const subLabel = badgeIcons ? `${badgeIcons} · ${baseSub}` : baseSub;
     return `
-      <button type="button" class="builder-row ${i === 0 ? 'active' : ''}" role="option" aria-selected="${i === 0 ? 'true' : 'false'}" data-bidx="${i}">
+      <button type="button" class="builder-row ${tier} ${i === 0 ? 'active' : ''}" role="option" aria-selected="${i === 0 ? 'true' : 'false'}" data-bidx="${i}">
         <div class="builder-row-main">
           <span class="builder-emblem ${tier}" aria-hidden="true">${emblem}</span>
           <div class="builder-row-text">
-            <div class="builder-handle">@${b.handle}</div>
-            <div class="builder-sub">${brief}</div>
+            <div class="builder-handle">${primaryLabel}</div>
+            <div class="builder-sub">${subLabel}</div>
           </div>
         </div>
         <span class="builder-lv">LV.${String(b.level || 1).padStart(2, '0')}</span>

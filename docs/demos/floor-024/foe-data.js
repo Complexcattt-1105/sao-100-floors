@@ -110,7 +110,7 @@ export const foes = {
     ]
   },
   // The four of the ecology table (ecology.md). `hover` lifts a flier that high above the ground while it is not on the ground by its attack,
-  // `sun` is what a passive one does, `spot` is the only place a blow counts on the snail, `swarm` the number of moths drawn.
+  // `sun` is what a passive one does, `spot` is where a blow counts in full on the snail and `other` its share everywhere else, `swarm` the number of moths drawn.
   heron:{
     name:'霧翼鷺',level:40,health:2600,height:1.65,file:'foe_mist_heron.glb',far:'foe_mist_heron_low.glb',hover:1.2,sun:'idle',
     body:[[0,.9,-.2,0,1.05,.3,.42],[0,1.3,.2,0,1.55,.45,.22]],discs:[[0,.4]],
@@ -125,7 +125,7 @@ export const foes = {
   },
   snail:{
     name:'苔殼螺',level:37,health:3200,height:1.1,file:'foe_moss_snail.glb',far:'foe_moss_snail_low.glb',
-    spot:{at:[0,.42,-.47],radius:.6,other:.15},
+    spot:{at:[0,.42,-.47],radius:.6,other:.6},
     body:[[0,.45,-.5,0,.5,.55,.55]],discs:[[0,.75]],
     sense:3,leash:6,turn:1.6,hold:[1.6,3],way:'walk',gaits:[['crawl',.45,9]],speed:.45,
     rest:['idle'],notice:{clip:'idle',steps:40},stand:'idle',hit:['hit',37],death:['death',125],

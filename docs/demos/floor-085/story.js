@@ -1,18 +1,24 @@
 // 第 85 層劇情：NPC、互動點、對話框（下一句／跳過）、選擇、任務追蹤與目標標記、水流機關房的導板與石脊。
 import * as T from '../floor-041/three.module.min.js';
 import { blobShadow, glowTexture } from './kit.js';
-import { GLTFLoader } from '../floor-010/vendor/loaders/GLTFLoader.js';
+import { glb } from './glb.js';
 import { NODES, heightAt } from './data.js';
-import { NPCS, FOLK, SPOTS, STEPS, SLUICE, onRidge } from './quest.js';
+import { groundAt } from './ground.js';
+import { NPCS, FOLK, SPOTS, STEPS, SLUICE, onRidge, placeOf } from './quest.js';
+import { gameHour } from './life.js';
+import { createInteractTargets } from '../../shared/interact/target.js';
+
+const AWAY = 30; // 公尺
 
 const $ = (id) => document.getElementById(id);
 const node = (id) => NODES.find((n) => n.id === id);
 
 // 第 85 層專屬 NPC 模型（models/npc，手機用 _low）：Idle／Walk／Talk 動作，Smile／Worry／Blink 形態鍵
-const loader = new GLTFLoader();
+const npcFile = (def, lowSpec) => `./models/npc/npc_${def.model}${lowSpec ? '_low' : ''}.glb`;
+export const npcFiles = (lowSpec) => [...new Set([...Object.values(NPCS), ...FOLK].map((d) => npcFile(d, lowSpec)))];
 async function npcFigure(id, def, lowSpec) {
   try {
-    const gl = await loader.loadAsync(`./models/npc/npc_${def.model}${lowSpec ? '_low' : ''}.glb`);
+    const gl = await glb.loadAsync(npcFile(def, lowSpec));
     const g = gl.scene, mixer = new T.AnimationMixer(g), acts = {}, morphs = [];
     for (const c of gl.animations) acts[c.name] = mixer.clipAction(c);
     g.traverse((o) => { if (o.userData.visible === false) o.visible = false; if (o.isMesh) { o.castShadow = !lowSpec; if (o.morphTargetDictionary) morphs.push(o); } });
@@ -58,7 +64,7 @@ export function lineTone(line, first) {
 export class Story {
   constructor({ scene, quest, hud, collider, state, lowSpec, onTravel, fight }) {
     Object.assign(this, { scene, quest, hud, collider, state, lowSpec, onTravel, fight });
-    this.npcs = {}; this.open = false; this.lines = []; this.choice = null; this.near = null;
+    this.npcs = {}; this.targets = createInteractTargets(); this.open = false; this.lines = []; this.choice = null; this.near = null;
     this.box = $('dialog'); this.who = $('dwho'); this.text = $('dtext'); this.choices = $('dchoices');
     $('dnext').onclick = () => this.next();
     $('dskip').onclick = () => this.skip();
@@ -73,7 +79,7 @@ export class Story {
   async loadNpcs() {
     await Promise.all(Object.entries(NPCS).map(async ([id, def]) => {
       const f = await npcFigure(id, def, this.lowSpec);
-      f.g.position.set(def.x, heightAt(def.x, def.y), -def.y); f.g.name = `npc_${id}`;
+      f.g.position.set(def.x, groundAt(def.x, def.y), -def.y); f.g.name = `npc_${id}`;
       this.scene.add(f.g); this.npcs[id] = { ...f, def };
       this.collider.addCircle(def.x, def.y, 0.45, 'npc');
     }));
@@ -81,10 +87,27 @@ export class Story {
     this.folk = [];
     await Promise.all(FOLK.map(async (def) => {
       const f = await npcFigure(def.id, def, this.lowSpec);
-      f.g.position.set(def.x, heightAt(def.x, def.y), -def.y); f.g.name = `folk_${def.id}`; f.def = def; f.a = 0;
-      if (def.path) setPose(f, 'Walk'); else this.collider.addCircle(def.x, def.y, 0.45, 'npc');
+      f.g.name = `folk_${def.id}`; f.def = def; f.a = 0; f.cols = new Map();
+      if (def.path) setPose(f, 'Walk');
+      this.settle(f, placeOf(def, this.hour()));
       this.scene.add(f.g); this.folk.push(f);
     }));
+  }
+  hour() { return gameHour(this.state.night); }
+  // 街坊依早午晚換地方（quest.js 的 places）
+  settle(f, to) {
+    f.at = to; f.g.position.set(to.x, groundAt(to.x, to.y), -to.y); Object.assign(SPOTS[f.def.id], { x: to.x, y: to.y });
+    if (f.def.path) return;
+    if (f.def.places && Math.hypot(to.x, to.y) < 26) f.g.rotation.y = Math.atan2(-to.x, to.y) + Math.PI; else f.g.rotation.y = 0; // 在廣場上時面向轉移門
+    const key = `${to.x},${to.y}`; for (const c of f.cols.values()) c.off = true;
+    if (!f.cols.has(key)) f.cols.set(key, this.collider.addCircle(to.x, to.y, 0.45, 'npc')); f.cols.get(key).off = false;
+  }
+  // 主角離新舊兩處都有 AWAY 公尺才換，不會在眼前消失或冒出來
+  roam(x, y) {
+    for (const f of this.folk) {
+      const to = placeOf(f.def, this.hour()); if (to.x === f.at.x && to.y === f.at.y) continue;
+      if (this.speaker !== f && Math.hypot(x - f.at.x, y - f.at.y) > AWAY && Math.hypot(x - to.x, y - to.y) > AWAY) this.settle(f, to);
+    }
   }
   // 「兩隻左腳鞋」完成後（含讀檔）岑舟換回成對的靴子
   syncShoes() {
@@ -118,6 +141,8 @@ export class Story {
     { const gt = glowTexture(), mk = (x, y, hy, sc, col, op) => { const sp = new T.Sprite(new T.SpriteMaterial({ map: gt, color: col, transparent: true, opacity: op, depthWrite: false, blending: T.AdditiveBlending })); sp.position.set(x, heightAt(x, y) + hy, -y); sp.scale.setScalar(sc); this.scene.add(sp); return sp; };
       mk(SPOTS.plate.x, SPOTS.plate.y, 1.2, 6, '#ffb860', 0.55); mk(SPOTS.lever.x, SPOTS.lever.y, 1.6, 5.5, '#ffc870', 0.6); mk(c.x, c.y, 0.8, 5.5, '#9fe0ff', 0.28); } // R10：縮小石脊光暈，避免蓋住岩台上的希爾文
         this.sl = { water, ridge, plate, armG };
+    this.collider.addCircle(SPOTS.lever.x, SPOTS.lever.y, 0.55, 'lever');
+    this.platePose = [0, 1.1].map((a) => this.collider.addBox(SPOTS.plate.x, SPOTS.plate.y, 1.3, 0.15, a, 'plate'));
     // 碰撞：未退水時整條主槽擋路；退水後只留石脊
     const C = this.collider;
     this.blockFull = C.addBox(c.x, c.y, halfLen, halfW, rot, 'channel');
@@ -129,7 +154,8 @@ export class Story {
     const open = this.quest.ridgeOpen, fixed = this.quest.flag('flag_f085_ridge_open');
     this.blockFull.off = open; for (const b of this.blockSides) b.off = !open;
     this.sl.waterY = open ? -0.7 : 0.15; this.sl.ridgeY = open ? 0.1 : -0.6;
-    this.sl.plate.rotation.y = this.quest.s.sluice.plate || fixed ? 1.1 : 0;
+    { const turned = !!(this.quest.s.sluice.plate || fixed); this.sl.plate.rotation.y = turned ? 1.1 : 0; this.platePose[0].off = turned; this.platePose[1].off = !turned; }
+    this.onShift?.(); // 導板或水槽換了位置，人站在上面就讓開
     this.sl.armG.rotation.z = fixed ? 1.0 : 0;
     if (instant) { this.sl.water.position.y = this.sl.waterY; this.sl.ridge.position.y = this.sl.ridgeY; }
   }
@@ -163,7 +189,7 @@ export class Story {
   }
   showChoice(ch) {
     this.pendingChoice = null; this.choice = ch;
-    this.who.textContent = '選擇'; this.text.textContent = ch.id === 'lights' ? '在巡路圖上，第四盞燈該怎麼走？' : ch.id === 'follow' ? '要沿哪一條槽逆流而上？' : ch.id === 'inn' ? '要在旅店住一晚嗎？' : ch.id === 'sylvern' ? '要怎麼回應牠？' : '導板要轉向哪條槽？';
+    this.who.textContent = '選擇'; this.text.textContent = ch.id === 'lights' ? '在巡路圖上，第四盞燈該怎麼走？' : ch.id === 'follow' ? '要沿哪一條槽逆流而上？' : ch.id === 'inn' ? '要在旅店住一晚嗎？' : ch.id === 'sylvern' ? '要怎麼回應牠？' : ch.id === 'plate' ? '導板要轉向哪條槽？' : '方向印要壓在哪裡？';
     $('dnext').style.display = 'none'; $('dskip').style.display = 'none';
     this.choices.innerHTML = '';
     ch.options.forEach((o, i) => {
@@ -187,7 +213,7 @@ export class Story {
     const id = this.near; if (!id) return false;
     const r = this.quest.interact(id);
     this.onEffects?.(r);
-    this.afterClose = id === 'vendor' ? () => this.onShop?.() : null;
+    this.afterClose = id === 'vendor' ? () => this.onShop?.() : r.lines.some((l) => l[1].startsWith('接取支線')) ? () => this.hud.flash('支線的地點標在地圖上，是藍色菱形') : null;
     const sp = this.npcs[id] || this.folk.find((f) => f.def.id === id);
     this.spoke = false;
     if (sp) { this.speaker = sp; setPose(sp, 'Talk'); setFace(sp, lineTone(r.lines[0] || ['', ''], true)); }
@@ -223,23 +249,22 @@ export class Story {
       animate(n, dt);
       if (d < 8) n.g.rotation.y = Math.atan2(x - n.def.x, -(y - n.def.y)) + Math.PI;
     }
+    this.roam(x, y);
     for (const f of this.folk) {
-      const p = f.def.path, fx = p ? f.def.x + Math.cos(f.a) * p.r : f.def.x, fy = p ? f.def.y + Math.sin(f.a) * p.r : f.def.y;
+      const p = f.def.path && { ...f.def.path, r: f.at.r }, fx = p ? f.at.x + Math.cos(f.a) * p.r : f.at.x, fy = p ? f.at.y + Math.sin(f.a) * p.r : f.at.y;
       f.g.visible = Math.hypot(x - fx, y - fy) < (this.lowSpec ? 50 : 140);
       if (!f.g.visible) continue;
-      if (p && !(this.open && this.speaker === f)) { f.a += (p.speed / p.r) * dt * 3; f.g.position.set(fx, heightAt(fx, fy), -fy); f.g.rotation.y = Math.atan2(-Math.sin(f.a), -Math.cos(f.a)); }
+      if (p && !(this.open && this.speaker === f) && this.near !== f.def.id) { // 走到旁邊就停下來等人說話
+        setPose(f, 'Walk'); f.a += (p.speed / p.r) * dt * 3; f.g.position.set(fx, groundAt(fx, fy), -fy); f.g.rotation.y = Math.atan2(-Math.sin(f.a), -Math.cos(f.a)); }
+      else if (p && !this.open) { setPose(f, 'Idle'); f.g.rotation.y = Math.atan2(x - fx, -(y - fy)) + Math.PI; }
       if (p) { SPOTS[f.def.id].x = fx; SPOTS[f.def.id].y = fy; }
       if (this.speaker === f) f.g.rotation.y = Math.atan2(x - fx, -(y - fy)) + Math.PI;
       animate(f, dt);
     }
     if (this.speaker && !this.open) { setPose(this.speaker, this.speaker.def.path ? 'Walk' : 'Idle'); setFace(this.speaker, null); this.speaker = null; }
     // 最近的可用互動點
-    let best = null, bd = Infinity;
-    const avail = this.quest.available();
-    avail.forEach((id, i) => {
-      const s = SPOTS[id], d = Math.hypot(x - s.x, y - s.y);
-      if (d < s.r && d < bd) { bd = d; best = id; }
-    });
+    // （共用 interact：另一個要近半公尺以上才換，站在兩個之間時提示不會來回跳）
+    const best = this.targets.update(this.quest.available().map((id) => { const s = SPOTS[id]; return { id, distance: Math.hypot(x - s.x, y - s.y), range: s.r, prompt: s.label }; }))?.id ?? null;
     if (best !== this.near) {
       this.near = best;
       const p = $('prompt');
@@ -248,7 +273,7 @@ export class Story {
     }
     const tg = this.target();
     this.marker.visible = !!tg;
-    if (tg) { this.marker.position.set(tg.x, heightAt(tg.x, tg.y) + 4 + Math.sin(t * 2) * 0.3, -tg.y); this.marker.rotation.y = t; }
+    if (tg) { this.marker.position.set(tg.x, groundAt(tg.x, tg.y) + 4 + Math.sin(t * 2) * 0.3, -tg.y); this.marker.rotation.y = t; }
     // 抵達節點
     const { node: nd, dist } = nearest(x, y);
     if (dist < 40 && this.quest.reachNode(nd.id)) { this.paintTracker(); this.hud.flash('抵達幻燈湖畔：找湖畔西岸的岑舟'); }

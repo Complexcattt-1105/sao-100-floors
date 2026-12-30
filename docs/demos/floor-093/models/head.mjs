@@ -1,6 +1,7 @@
 // 人的臉與脖子：形狀照團長的分鏡量出來，畫面用畫布畫，再貼到臉上。團長、守軍、學徒、沉睡者共用這一份，長相寫在 LOOK。
 // 頭部座標：y 從下巴量起（公尺），x 是這個人的左手邊，z 是正前方。整顆頭掛在 Head 骨頭上，位置和正式 Demo 的頭相同。
 import * as THREE from 'three';
+import { retire } from '../core/retire.mjs';
 import { SOFT, grid, blend, dim, lin, step, mix, clamp, rnd, neckW } from './armour-kit.mjs';
 
 const { sin, cos, PI, pow, abs, exp, max, min, sign } = Math;
@@ -75,6 +76,7 @@ export const LOOK = {
   lip: ['rgba(178,118,126,.66)', 'rgba(206,150,154,.55)'], // bold：眉加粗多少（公尺）
   frost: 1, vein: true, stubble: 0, soot: 0, jaw: 1, chin: 1,
   eye: 1, // 眉上的霜、下顎的根痕、鬍渣、煤灰、下顎與下巴的寬度、眼睛大小
+  calm: 0, // 眉頭抬高多少（公尺）：0 是團長那種往內壓的眉，抬高就不兇了
 };
 // open：-1 閉著、0 眼瞼半垂、1 完全睜開。scale 是畫布大小（手機用一半）
 function paint(L, open, scale = 1) {
@@ -275,29 +277,30 @@ function paint(L, open, scale = 1) {
       );
     }
     // 眉：細而平，往外微微揚起再收尖；眉與睫毛的尖端結霜
+    const B = (x, y) => P(x, y + L.calm * step(0.008, -0.02, x));
     fill(
       [
-        P(-0.0205, 0.0202),
-        P(-0.012, 0.0227),
-        P(0.004, 0.0262),
-        P(0.0128, 0.0264),
-        P(0.019, 0.0248),
-        P(0.0205, 0.0238),
-        P(0.0216, 0.0226),
-        P(0.016, 0.024),
-        P(0.008, 0.0245),
-        P(-0.002, 0.0234),
-        P(-0.01, 0.0212),
-        P(-0.016, 0.0191),
-        P(-0.0208, 0.0185),
-        P(-0.0212, 0.019),
-        P(-0.021, 0.0196),
-        P(-0.0205, 0.0202),
+        B(-0.0205, 0.0202),
+        B(-0.012, 0.0227),
+        B(0.004, 0.0262),
+        B(0.0128, 0.0264),
+        B(0.019, 0.0248),
+        B(0.0205, 0.0238),
+        B(0.0216, 0.0226),
+        B(0.016, 0.024),
+        B(0.008, 0.0245),
+        B(-0.002, 0.0234),
+        B(-0.01, 0.0212),
+        B(-0.016, 0.0191),
+        B(-0.0208, 0.0185),
+        B(-0.0212, 0.019),
+        B(-0.021, 0.0196),
+        B(-0.0205, 0.0202),
       ],
       L.brow,
     );
     if (L.bold) {
-      curve([P(-0.0195, 0.0194), P(-0.012, 0.0221), P(0.004, 0.0256), P(0.0135, 0.0257)]);
+      curve([B(-0.0195, 0.0194), B(-0.012, 0.0221), B(0.004, 0.0256), B(0.0135, 0.0257)]);
       g.strokeStyle = L.brow;
       g.lineWidth = L.bold * S;
       g.stroke();
@@ -477,7 +480,7 @@ export function refineFace(cap, env, { low = false, look = {}, eyes = [0], name 
   face.name = name;
   face.position.copy(old.position);
   old.parent.add(face);
-  old.visible = false;
+  retire(old);
   let now = 0;
   return {
     mesh: face, parts: { g, looks },

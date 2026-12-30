@@ -1,4 +1,6 @@
+import { scenery } from './cull.js';
 import { glass } from './joinery.js';
+import { lampLit, shine, spill } from './glow.js';
 import { wear, oriel, shadowFoot, occlusion, garland, doorCraft } from './town-life.js';
 import { mass, joinery, volumes } from './town-structure.js';
 import {
@@ -27,9 +29,13 @@ import {
 import { limestone, bronze, brass, pavement } from './artisan.js';
 import { green, spray, crown } from './grove.js';
 import { fern } from './understory.js';
-import { town, streetsOfWard } from './town-plan.js';
+import { verdure, crownClump } from './verdure.js';
+import { town, nearbyLots, streetsOfWard } from './town-plan.js';
+import { board } from './plaque.js';
+import { plain } from './stucco.js';
 
 import { furnish } from './town-use.js';
+import { shutPorches } from './porch.js';
 
 // 在門面本地坐標中製作，隨後寫進街區共享的實例批次。
 function frame(b, q, turn = 0) {
@@ -69,12 +75,24 @@ function pickUV(v) {
   return uv;
 }
 const gable = wedge();
+// 中距離的窗是一塊平板，黃昏時和近處的玻璃一樣亮燈。著色器沿用木料的，圖換成淡淡的反光。
+const dim = wood.clone();
+dim.map = dim.bumpMap = canvas(64, (g, n) => {
+  const sheen = g.createLinearGradient(0, 0, n, n);
+  for (const [t, tone] of [[0, '#dfe6e8'], [0.35, '#f4f7f7'], [0.5, '#d2dbde'], [0.8, '#eef2f2'], [1, '#dfe6e8']]) sheen.addColorStop(t, tone);
+  g.fillStyle = sheen;
+  g.fillRect(0, 0, n, n);
+});
+dim.roughness = 0.42;
+dim.onBeforeCompile = wood.onBeforeCompile;
+dim.customProgramCacheKey = wood.customProgramCacheKey;
+lampLit(dim, { strength: 3.4 });
 function roof(b, q, x, y, z, w, d, pitch, side = false, split = false) {
   const run = side ? d : w,
     along = side ? w : d,
     ang = side ? pi * 0.5 : 0;
   const rise = run * 0.5 * pitch;
-  b.add(gable, stone, q.wall, x, y - 0.05, z, run, rise, along, ang);
+  b.add(gable, plain, q.wall, x, y - 0.05, z, run, rise, along, ang);
   for (const s of [-1, 1]) {
     const e = split && s * x < 0 ? 0 : 0.46;
     const delta = s * (run * 0.25 + e * 0.5);
@@ -113,9 +131,9 @@ function gardenTree(b, q, fine) {
         r = w * (i ? 0.33 : 0.04),
         k = kind === 6 ? 1.34 : kind === 2 ? 1.25 : 0.92;
       b.add(
-        leaf,
-        matte,
-        new T.Color(colors[kind]).multiplyScalar(0.69 + 0.52 * R()),
+        crownClump,
+        verdure,
+        new T.Color(colors[kind]).multiplyScalar(1.02 + 0.62 * R()),
         r * sin(a),
         h * (i ? 0.59 + R() * 0.23 : 0.87),
         r * cos(a),
@@ -181,27 +199,19 @@ function gardenTree(b, q, fine) {
 }
 const plaques = new Map(),
   panel = new T.PlaneGeometry(1, 1);
+const boardMaterial = (map) => new T.MeshStandardMaterial({ map, roughness: 0.62 });
+// 走近樓房才會做門牌。先給一件樣品，讓著色器提早編好。
+export function sample() {
+  const b = new Batch(),
+    g = new T.Group();
+  b.add(panel, boardMaterial(canvas(1, () => {})), 0xffffff, 0, 0, 0, 1, 1, 1);
+  b.finish(g, true);
+  return g.children;
+}
 function plaque(b, q, x, z) {
   if (!plaques.has(q.name)) {
-    const map = canvas(256, (ctx, u) => {
-      ctx.fillStyle = ['#223d3f', '#4d3124', '#3e4637', '#653423', '#483021'][q.i];
-      ctx.fillRect(0, 0, u, u);
-      ctx.strokeStyle = '#d3ac63';
-      ctx.lineWidth = 6;
-      ctx.strokeRect(7, 14, 242, 228);
-      ctx.lineWidth = 2;
-      ctx.strokeRect(15, 27, 226, 202);
-      ctx.fillStyle = '#f8e4af';
-      ctx.font = 'bold 70px serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(q.name, 128, 155, 202);
-      for (const k of [23, 233]) {
-        ctx.beginPath();
-        ctx.arc(k, 128, 5, 0, pi * 2);
-        ctx.fill();
-      }
-    });
-    plaques.set(q.name, new T.MeshStandardMaterial({ map, roughness: 0.62 }));
+    const map = board({ kind: 'door', text: q.name, i: q.i });
+    plaques.set(q.name, boardMaterial(map));
   }
   b.b(wood, 0x4b2e20, x, 3.18, z + 0.346, 2.48, 0.68, 0.15);
   b.add(panel, plaques.get(q.name), 0xffffff, x, 3.18, z + 0.43, 2.36, 0.67, 1);
@@ -212,7 +222,7 @@ function doorway(b, q, x, z, h) {
   for (let j = 0; j < 10; j++)
     b.b(
       wood,
-      j % 4 === 0 ? 0x754023 : 0x8a5832,
+      j % 4 === 0 ? 0x9a6238 : 0xb07a48,
       x + (j - 4.5) * 0.248,
       1.6,
       z + 0.135,
@@ -236,6 +246,8 @@ function doorway(b, q, x, z, h) {
     b.beam(wood, c, [x + s * 1.53, 3.01, z + 0.15], [x + s * 1.53, 3.81, z + hood * 0.79], 0.14);
   b.add(post, metal, iron, x - 1.65, 3.14, z + 0.69, 0.061, 0.98, 0.061);
   b.add(round, lit, 0xffd083, x - 1.65, 2.66, z + 0.69, 0.171, 0.47, 0.171);
+  shine(b, x - 1.65, 2.66, z + 0.69, 1.35);
+  spill(b, x - 1.65, 0.13, z + 1.4, 2.5);
   for (const y of [2.4, 2.92]) b.add(post, metal, iron, x - 1.65, y, z + 0.69, 0.214, 0.083, 0.214);
 }
 function windowBay(b, q, x, y, z, width, k, close) {
@@ -309,7 +321,7 @@ function panelRow(b, q, width, base, top, door, work, close, mid, side) {
   const kit = work ? (slot < 0 || slot < n * 0.5 ? n - 1 : 0) : -1;
   const c = q.wood;
   if (!mid) {
-    if (!base) b.b(limestone, 0x987854, 0, 0.43, 0.029, width, 0.76, 0.18);
+    if (!base) b.b(limestone, 0xd6c7ab, 0, 0.43, 0.029, width, 0.76, 0.18);
     for (let j = 0; j <= n; j++) {
       const x = (j / n - 0.5) * width;
       b.b(wood, c, x, (top + base) / 2, 0.084, 0.176, top - base, 0.183);
@@ -327,8 +339,8 @@ function panelRow(b, q, width, base, top, door, work, close, mid, side) {
         ground = base === 0 && !l;
       if (mid) {
         b.b(
-          wood,
-          ground && slot === j ? 0x613825 : 0x374339,
+          ground && slot === j ? wood : dim,
+          ground && slot === j ? 0x9a6a42 : 0x4d6877,
           x,
           ground && slot === j ? 1.69 : y,
           0.038,
@@ -336,7 +348,8 @@ function panelRow(b, q, width, base, top, door, work, close, mid, side) {
           ground && slot === j ? 3.37 : 2.13,
           0.105,
         );
-        b.b(wood, 0x977351, x, y, 0.112, 0.112, 2.22, 0.1);
+        if (!(ground && slot === j)) b.b(wood, c, x, y, 0.012, 2.56, 2.52, 0.09);
+        b.b(wood, 0xe6d3b2, x, y, 0.112, 0.112, 2.22, 0.1);
         continue;
       }
       if (ground && slot === j) {
@@ -481,11 +494,11 @@ export function neighborhoods(scene) {
     blocksBatch = new Batch(),
     roads = new Batch(),
     trees = new Batch();
-  const treeRefs = [];
+  const treeRefs = [], closeTrees = new Set();
   for (const q of town) {
     const f = frame(blocksBatch, q);
     if (q.type === 4) {
-      const offset = trees.data.get(leaf.id + '-' + matte.id)?.items.length || 0;
+      const offset = trees.data.get(crownClump.id + '-' + verdure.id)?.items.length || 0;
       treeRefs.push([q, offset]);
       gardenTree(frame(trees, q), q, false);
       f.add(round, stone, 0xa58e64, 0, 0.03, 0, 2.67, 0.124, 2.67);
@@ -497,57 +510,123 @@ export function neighborhoods(scene) {
     const b = frame(roads, road),
       { width: w, depth: d, curb } = road;
     if (curb) {
-      b.b(pavement, 0xcbb69a, 0, 0.025, 0, w, 0.05, d);
-      for (let edge of [-1, 1]) b.b(stone, 0xa9987a, edge * (w / 2 + 0.06), 0.061, 0, 0.28, 0.078, d);
-    } else b.b(pavement, 0xbba790, 0, 0.018, 0, w, 0.045, d);
+      b.b(pavement, 0xe9dcc6, 0, 0.025, 0, w, 0.05, d);
+      for (let edge of [-1, 1]) b.b(stone, 0xd2c4a8, edge * (w / 2 + 0.06), 0.061, 0, 0.28, 0.078, d);
+    } else b.b(pavement, 0xdfceb4, 0, 0.018, 0, w, 0.045, d);
   }
   blocksBatch.finish(scene, true);
+  shutPorches(scene);
   roads.finish(scene, false);
   trees.finish(foliage, false);
-  const originals = foliage.children.map((m) => m.instanceMatrix.array.slice());
+  // 走近時換成近景樹的那幾株。其餘照常挑選，原始資料留在 whole。
+  for (const m of foliage.children) {
+    m.computeBoundingSphere();
+    m.userData.whole = { matrix: m.instanceMatrix.array.slice(), color: m.instanceColor.array.slice() };
+    m.userData.absent = new Uint8Array(m.count);
+  }
+  const compact = (m) => {
+    const { matrix, color } = m.userData.whole;
+    let n = 0, first = 0;
+    const absent = m.userData.absent;
+    for (let i = 0; i <= absent.length; i++) {
+      if (i < absent.length && !absent[i]) continue;
+      if (first < i) {
+        m.instanceMatrix.array.set(matrix.subarray(first * 16, i * 16), n * 16);
+        m.instanceColor.array.set(color.subarray(first * 3, i * 3), n * 3);
+        n += i - first;
+      }
+      first = i + 1;
+    }
+    m.count = n;
+    m.instanceMatrix.clearUpdateRanges();
+    m.instanceColor.clearUpdateRanges();
+    m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = m.userData.stale = true;
+  };
   let lastX = Infinity,
     lastZ = 0,
-    key = '';
+    key = '',
+    wanted = null,
+    queue = [];
+  // 每棟樓按遠近各建一次就留著，走回來直接用。
+  const lots = new Map(), near = nearbyLots();
+  function choose(p, individual) {
+    wanted = new Set();
+    closeTrees.clear();
+    queue = [];
+    near(p.x, p.z, (n, d) => {
+      const q = town[n];
+      if (q.type === 4) closeTrees.add(q);
+      const level = q.type === 4 ? 0 : d < 32 ? 0 : d < 42 ? 1 : d < 56 ? 2 : 3,
+        name = n + '/' + level + (individual ? 'i' : '');
+      wanted.add(name);
+      if (!lots.has(name)) queue.push([name, q, d, individual, n]);
+    });
+    // 由近到遠。從尾端取用。
+    queue.sort((a, b) => b[2] - a[2] || a[4] - b[4]);
+  }
+  function build([name, q, d, individual]) {
+    const b = new Batch(),
+      lot = group(active);
+    decorate(b, q, d, individual);
+    b.finish(lot, true);
+    for (const child of lot.children) if (child.material === occlusion) child.castShadow = false;
+    lot.visible = false;
+    // 備妥以後不再移動，不必逐幀更新位置。
+    lot.updateMatrixWorld(true);
+    lot.updateMatrixWorld = () => {};
+    lots.set(name, lot);
+  }
   return (p, atlas, id) => {
     const visible = !atlas && p.y < 94 && Math.hypot(p.x, p.z) < 1135;
     active.visible = visible;
     if (!visible) {
       if (key) {
-        foliage.children.forEach((m, j) => {
-          m.instanceMatrix.array.set(originals[j]);
-          m.instanceMatrix.needsUpdate = true;
-        });
+        for (const m of foliage.children) {
+          m.userData.absent.fill(0);
+          compact(m);
+        }
+        scenery.revision++;
         key = '';
         lastX = Infinity;
+        wanted = null;
+        queue = [];
+        scenery.busy = false;
       }
       return;
     }
-    if (Math.hypot(p.x - lastX, p.z - lastZ) < 8 && key === id) return;
-    lastX = p.x;
-    lastZ = p.z;
-    key = id;
-    clear(active);
-    const b = new Batch();
-    for (const q of town) {
-      const d = Math.hypot(q.east - p.x, q.south - p.z);
-      const isRingTree = q.type === 4 && q.id.startsWith('P');
-      const isArcade = q.type === 5;
-      const limit = isArcade ? 168 : isRingTree ? 152 : q.type === 4 ? 52 : 112;
-      if (d > limit) continue;
-      decorate(b, q, d, id === 'town' || id === 'shop');
+    const fresh = key !== id;
+    if (fresh || Math.hypot(p.x - lastX, p.z - lastZ) >= 8) {
+      lastX = p.x;
+      lastZ = p.z;
+      key = id;
+      choose(p, id === 'town' || id === 'shop');
     }
-    b.finish(active, true);
-    for (const child of active.children) if (child.material === occlusion) child.castShadow = false;
-    const zero = new T.Matrix4().makeTranslation(0, -1800, 0);
-    foliage.children.forEach((m, j) => {
-      m.instanceMatrix.array.set(originals[j]);
-      for (const [i, [q, start]] of treeRefs.entries()) {
-        const treeLimit = q.id.startsWith('P') ? 152 : 52;
-        if (Math.hypot(q.east - p.x, q.south - p.z) > treeLimit) continue;
-        if (m.geometry === leaf) for (let n = 0; n < 8; n++) m.setMatrixAt(start + n, zero);
-        else m.setMatrixAt(i, zero);
+    if (!wanted) return;
+    // 進場時一次備齊。走動途中每幀只做幾毫秒，這段時間沿用原來的擺設。
+    const end = performance.now() + 2.5;
+    while (queue.length && (fresh || performance.now() < end)) build(queue.pop());
+    scenery.busy = queue.length > 0;
+    if (scenery.busy) return;
+    for (const [name, lot] of lots) lot.visible = wanted.has(name);
+    wanted = null;
+    if (lots.size > 260)
+      for (const [name, lot] of lots) {
+        if (lot.visible || lots.size <= 200) continue;
+        clear(lot);
+        active.remove(lot);
+        lots.delete(name);
       }
-      m.instanceMatrix.needsUpdate = true;
-    });
+    if (fresh) scenery.revision++;
+    else scenery.detail++;
+    for (const m of foliage.children) {
+      const gone = m.userData.absent.fill(0);
+      for (const [i, [q, start]] of treeRefs.entries()) {
+        if (!closeTrees.has(q)) continue;
+        // 每批有自己的外殼，認頂點資料才知道是不是葉簇。
+        if (m.geometry.attributes.position === crownClump.attributes.position) gone.fill(1, start, start + 8);
+        else gone[i] = 1;
+      }
+      compact(m);
+    }
   };
 }

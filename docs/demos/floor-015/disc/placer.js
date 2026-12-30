@@ -1,10 +1,16 @@
 // 把 place.json（聚落、道路、峽谷壁、野外小景）與四個主場景展開成批次繪製清單，並把碰撞與平台交給 field。
-// ai_assisted: true
+// ai_assisted: true · human_reviewed: false
+import { abutments } from './harbor-fittings.js';
+import { southQuay, rockWalls } from './south-quay.js';
+import { castCliff } from './cliff.js';
+import { seat } from './seat.js';
+import { Fixtures } from './fixtures.js';
+import { LIVE } from './herd.js';
 import * as THREE from 'three';
-import { loadPack } from './pack.js';
+import { loadPacks } from './pack.js';
 import { KitLibrary, KitBatch } from './kit-batch.js';
 import { createPoolMaterial, createFallMaterial } from './fluids.js';
-import { addWalkTriangle, addCollider, fieldHeight } from './field.js';
+import { addWalkTriangle, addCollider, fieldHeight, isPlazaRiser } from './field.js';
 export const SCENE_KEYS = ['market', 'plaza', 'saltworks', 'cave'];
 const v = new THREE.Vector3(), M = new THREE.Matrix4(), T = new THREE.Matrix4(), IDENT = new THREE.Matrix4();
 const matOf = (x, y, z, ry, s = 1, o = new THREE.Matrix4()) => { const c = Math.cos(ry) * s, q = Math.sin(ry) * s; return o.set(c, 0, q, x, 0, s, 0, y, -q, 0, c, z, 0, 0, 0, 1); };
@@ -20,14 +26,20 @@ const autoSolid = (n, lib) => {
 /** [x, z, 半徑, 低, 高] 或 [x1, z1, x2, z2, 半徑, 低, 高] */
 const thin = (e) => (e.length === 5 ? { k: 'cyl', c: [e[0], e[1]], r: e[2], y: [e[3], e[4]] } : { k: 'seg', a: [e[0], e[1]], b: [e[2], e[3]], t: e[4], y: [e[5], e[6]] });
 export class DiscPlacer {
-  constructor({ data, models, kitU, material }) { this.data = data; this.models = models; this.kitU = kitU; this.material = material; this.group = new THREE.Group(); this.group.name = 'disc-placed'; this.batches = []; this.lights = []; this.npcs = []; this.boats = []; this.spots = []; this.scenes = {}; this.mats = { pool: createPoolMaterial(kitU), clear: createPoolMaterial(kitU, { salt: 0 }), fall: createFallMaterial(kitU) }; }
+  /** thin：零件庫用的材質，細物件會讓出視線。會挖洞的材質讓顯示卡少做遮擋剔除，所以主場景的建築與會動的物件用一般的 material。 */
+  constructor({ data, models, kitU, material, thin = material, breakables = null }) { this.breakables = breakables; this.fixtures = new Fixtures(kitU); this.thin = thin; this.data = data; this.models = models; this.kitU = kitU; this.material = material; this.group = new THREE.Group(); this.group.name = 'disc-placed'; this.group.add(this.fixtures.group); this.batches = []; this.lights = []; this.npcs = []; this.boats = []; this.spots = []; this.scenes = {}; this._sceneJsonCache = Object.create(null); this.mats = { pool: createPoolMaterial(kitU), clear: createPoolMaterial(kitU, { salt: 0 }), fall: createFallMaterial(kitU) }; }
+  async _sceneJson(key) { return this._sceneJsonCache[key] ?? (this._sceneJsonCache[key] = await json(new URL(`scene_${key}.json`, this.data))); }
   _fluid(cls, prop) { return /fall/.test(cls) ? 'fall' : /water/.test(cls) ? (prop ? 'clear' : 'pool') : 'kit'; }
   async load() {
-    const [index, props, place, solid] = await Promise.all([json(new URL('packs.json', this.models)), json(new URL('props.json', this.data)), json(new URL('place.json', this.data)), json(new URL('solid.json', this.data))]); this.index = index; this.props = props; this.place = place;
-    this.lib = new KitLibrary(await Promise.all(index.props.map((f) => loadPack(new URL(f, this.models).href)))); const out = [], N = place.names; for (const n in props) if (!props[n].c) { const c = autoSolid(n, this.lib); if (c) props[n].c = c; }
+    const [index, props, place, solid, farm] = await Promise.all([json(new URL('packs.json', this.models)), json(new URL('props.json', this.data)), json(new URL('place.json', this.data)), json(new URL('solid.json', this.data)), json(new URL('livestock.json', this.data))]); this.farm = farm; this.index = index; this.props = props; this.place = place;
+    this.lib = new KitLibrary(await loadPacks(index.props.map((f) => new URL(f, this.models).href))); const out = [], N = place.names; for (const n in props) if (!props[n].c) { const c = autoSolid(n, this.lib); if (c) props[n].c = c; }
     // solid.json：貼著實際模型補上的障礙（props 為道具局部座標，at 為世界座標）
-    for (const n in solid.props) if (props[n]) props[n].c = [...(props[n].c || []), ...solid.props[n].map(thin)]; this._solid({ c: solid.at.map(thin) }, IDENT);
-    for (const [k, x, y, z, ry, s] of place.inst) { matOf(x, y, z, ry, s, M); this._expand(N[k], M, 1, 0, out); this._solid(props[N[k]], M); }
+    for (const n in solid.props) if (props[n]) props[n].c = [...(props[n].c || []), ...solid.props[n].map(thin)];
+    this._solid({ c: solid.at.filter(e => !isPlazaRiser(index.scenes.plaza.at, e)).map(thin) }, IDENT);
+    for (const [k, x, y, z, ry, s] of place.inst) { if (LIVE.has(N[k])) continue; /* 牛羊由 herd.js 畫成會動的 */ matOf(x, y, z, ry, s, M); const G = Object.values(this.lib.models.get(N[k]) || {})[0]; seat(N[k], M.elements, G ? Math.max(G.ext[0], G.ext[2]) / 2 : 0.6); this._expand(N[k], M, 1, 0, out); this._solid(props[N[k]], M); }
+    for (const [n, x, z, ry, s] of farm.props) { matOf(x, fieldHeight(x, z), z, ry, s, M); const G = Object.values(this.lib.models.get(n) || {})[0]; seat(n, M.elements, G ? Math.max(G.ext[0], G.ext[2]) / 2 : 0.6); this._expand(n, M, 1, 0, out); this._solid(props[n], M); }
+    for (const [n, a, ao, lamp] of southQuay.inst) { m12(a, M); this._expand(n, M, ao, lamp, out); this._solid(props[n], M); }
+    this._solid({ c: [...southQuay.solid, ...rockWalls(castCliff, fieldHeight)], w: southQuay.walk }, IDENT);
     this._batch(this.lib, out, true, 'disc-world'); this.npcs = place.npc.map(([role, x, y, z, ry, site]) => ({ role, x, y, z, ry, site })); this._dynamics(); return this;
   }
   /** 巢狀道具展開；人物與船的停靠點一併收集 */
@@ -46,20 +58,43 @@ export class DiscPlacer {
   }
   _batch(lib, items, prop, name, opt = {}) {
     const by = { kit: [], pool: [], clear: [], fall: [] }; for (const i of items) by[this._fluid(i.cls, prop)].push(i); const made = [];
-    for (const k in by) if (by[k].length) { const b = new KitBatch(lib, k === 'kit' ? this.material : this.mats[k], by[k], { cast: k === 'kit', name: `${name}-${k}`, ...opt }); if (k !== 'kit') b.renderOrder = 3; this.batches.push(b); this.group.add(b); made.push(b); } return made;
+    for (const k in by) if (by[k].length) { const b = new KitBatch(lib, k === 'kit' ? (prop ? this.thin : this.material) : this.mats[k], by[k], { cast: k === 'kit', name: `${name}-${k}`, ...opt }); if (k !== 'kit') b.renderOrder = 3; this.batches.push(b); this.group.add(b); made.push(b); if (prop) { this.breakables?.collect(by[k], b); this.fixtures?.collect(by[k]); } } return made;
   }
   async loadScene(key) {
     if (this.scenes[key]) return this.scenes[key].ready; const S = this.scenes[key] = { key }; S.ready = (async () => {
-      const o = this.index.scenes[key], d = await json(new URL(`scene_${key}.json`, this.data)), lib = S.lib = new KitLibrary(await Promise.all(o.files.map((f) => loadPack(new URL(f, this.models).href)))); const [x, , z, ry] = o.at; matOf(x, 0, z, ry, 1, M); const base = M.clone(), items = [], far = [], props = [];
+      const o = this.index.scenes[key], d = await this._sceneJson(key), lib = new KitLibrary(await loadPacks(o.files.map((f) => new URL(f, this.models).href)));
+      if (S.disposed || this.scenes[key] !== S) { lib.dispose(); return null; }
+      S.lib = lib; const [x, , z, ry] = o.at; matOf(x, 0, z, ry, 1, M); const base = M.clone(), items = [], far = [], props = [];
+      const addLights = !(this._lightsAdded ??= new Set()).has(key); if (addLights) this._lightsAdded.add(key);
       for (const [label, G] of lib.models) for (const cls in G) (cls.startsWith('far-') ? far : items).push({ n: label, cls, m: base.toArray(), ao: 1, lamp: 0 });
-      for (const [n, a, ao, lp] of d.i) { T.fromArray(a); const w = new THREE.Matrix4().multiplyMatrices(base, T), G = this.lib.models.get(n); if (G) for (const cls in G) props.push({ n, cls, m: w.toArray(), ao: ao / 255, lamp: lp / 255 }); for (const e of this.props[n]?.e || []) this.lights.push([...v.set(e[0], e[1], e[2]).applyMatrix4(w).toArray(), e[3]]); }
+      for (const [n, a, ao, lp] of d.i) { T.fromArray(a); const w = new THREE.Matrix4().multiplyMatrices(base, T), G = this.lib.models.get(n); if (G) for (const cls in G) props.push({ n, cls, m: w.toArray(), ao: ao / 255, lamp: lp / 255 }); if (addLights) for (const e of this.props[n]?.e || []) this.lights.push([...v.set(e[0], e[1], e[2]).applyMatrix4(w).toArray(), e[3]]); }
       S.at = [x, z]; S.far = this._batch(lib, far, false, `disc-${key}-far`, { cast: false }); S.near = this._batch(lib, items, false, `disc-${key}`); S.batches = [...S.far, ...S.near, ...this._batch(this.lib, props, true, `disc-${key}-props`)]; return S;
     })(); return S.ready;
   }
+  /** 釋放遠離相機的主場景幾何、批次與 DataTexture，避免 VRAM 單調成長 */
+  disposeScene(key) {
+    const S = this.scenes[key]; if (!S) return false;
+    S.disposed = true; delete this.scenes[key];
+    if (S.batches) {
+      for (const b of S.batches) {
+        b.removeFromParent();
+        const idx = this.batches.indexOf(b); if (idx !== -1) this.batches.splice(idx, 1);
+        b.dispose();
+      }
+      S.batches = null;
+    }
+    S.lib?.dispose(); S.lib = null;
+    return true;
+  }
   /** 場景的碰撞、平台與人物在一開始就登記，模型則靠近時才載入 */
   async registerScenes() {
-    for (const key of SCENE_KEYS) { const d = await json(new URL(`scene_${key}.json`, this.data)), [x, , z, ry] = this.index.scenes[key].at; matOf(x, 0, z, ry, 1, M); const base = M.clone(); this._solid({ c: d.c, w: d.w }, base); for (const [n, a] of d.i) this._solid(this.props[n], new THREE.Matrix4().multiplyMatrices(base, T.fromArray(a)), 4);
+    const [px, , pz, yaw] = this.index.scenes.plaza.at;
+    this._solid({ c: abutments }, matOf(px, 0, pz, yaw));
+    for (const key of SCENE_KEYS) { const d = await this._sceneJson(key), [x, , z, ry] = this.index.scenes[key].at; matOf(x, 0, z, ry, 1, M); const base = M.clone(); this._solid({ c: d.c, w: d.w }, base); for (const [n, a] of d.i) this._solid(this.props[n], new THREE.Matrix4().multiplyMatrices(base, T.fromArray(a)), 4);
       d.s.forEach((s, i) => { v.fromArray(s.p).applyMatrix4(base); const q = { ...s, x: v.x, y: v.y, z: v.z, ry: ry + (s.ry || 0), scene: key, id: `${key}-${i}` }; if (s.kind === 'npc') this.npcs.push({ role: s.role, x: q.x, y: q.y, z: q.z, ry: q.ry, site: key, id: q.id }); else this.spots.push(q); }); }
+    this.npcs.push(...southQuay.people.map((p) => ({ ...p })));
+    this.npcs.push(...this.farm.folk.map(([role, x, y, z, ry, site]) => ({ role, x, y, z, ry, site })));
+    this.npcs.push(...this.farm.milkers.map(([look, x, z, ry, site]) => ({ role: 'farmer', look, milk: true, x, y: fieldHeight(x, z), z, ry, site }))); // 放最後，前面的居民編號不變
   }
   _dynamics() {
     const it = [], add = (n, o) => { const G = this.lib.models.get(n); if (!G) return; const ids = []; for (const cls in G) { if (this._fluid(cls, true) !== 'kit') continue; ids.push(it.length); it.push({ n, cls, m: IDENT.toArray() }); } const kids = (this.props[n].i || []).flatMap(([c, a]) => { const g = this.lib.models.get(c); return g ? Object.keys(g).filter((cls) => this._fluid(cls, true) === 'kit').map((cls) => { const id = it.length; it.push({ n: c, cls, m: IDENT.toArray() }); return { id, m: m12(a) }; }) : []; }); return { ...o, n, ids, kids, m: new THREE.Matrix4() }; };
@@ -69,16 +104,16 @@ export class DiscPlacer {
     this.dyn = new KitBatch(this.lib, this.material, it, { dynamic: true, name: 'disc-dynamic', cell: 1e5 }); this.batches.push(this.dyn); this.group.add(this.dyn); this.tick(0, 0.25);
   }
   _setDyn(o, m) { for (const i of o.ids) this.dyn.setMatrixAt(i, m); for (const k of o.kids) this.dyn.setMatrixAt(k.id, T.multiplyMatrices(m, k.m)); }
-  /** 船隨潮汐升降或擱淺、吊籠往返、風車轉動 */
-  tick(t, tide) {
-    const E = this._e ||= new THREE.Euler(0, 0, 0, 'YXZ'), Q = this._qt ||= new THREE.Quaternion(), S = this._s ||= new THREE.Vector3(1, 1, 1);
-    for (const b of this.boats) { const afloat = tide > b.ground + 0.5, y = afloat ? tide - 0.05 + Math.sin(t * 0.9 + b.ph) * 0.07 : b.ground + 0.15; E.set(afloat ? Math.sin(t * 0.7 + b.ph) * 0.022 : 0.02, b.ry, afloat ? Math.sin(t * 0.83 + b.ph * 1.7) * 0.035 : 0.12 * Math.sign(Math.sin(b.ph * 5))); this._setDyn(b, M.compose(v.set(b.x, y, b.z), Q.setFromEuler(E), S)); }
-    for (const g of this.gondolas) { const w = (t * 2.6 / g.len + g.t) % 1, k = w < 0.5 ? w * 2 : 2 - w * 2, u = k * k * (3 - 2 * k), sag = Math.sin(u * Math.PI) * g.len * 0.035, h = u * (1 - 0), a = g.a, b = g.b; g.x = a[0] + (b[0] - a[0]) * h; g.y = a[1] + (b[1] - a[1]) * h - sag; g.z = a[2] + (b[2] - a[2]) * h; E.set(0, Math.atan2(b[0] - a[0], b[2] - a[2]), Math.sin(t * 0.8 + g.t * 9) * 0.03); this._setDyn(g, M.compose(v.set(g.x, g.y, g.z), Q.setFromEuler(E), S)); }
-    for (const w of this.sails) { matOf(w.x, w.y, w.z, w.ry, w.s, M); this._setDyn(w, M.multiply(T.makeRotationZ(t * w.spd + w.ph))); }
+  /** 船隨潮汐升降或擱淺、吊籠往返、風車轉動（距離相機 >600 m 跳過逐幀矩陣更新） */
+  tick(t, tide, camPos = null) {
+    const E = this._e ||= new THREE.Euler(0, 0, 0, 'YXZ'), Q = this._qt ||= new THREE.Quaternion(), S = this._s ||= new THREE.Vector3(1, 1, 1), maxD2 = 600 * 600;
+    for (const b of this.boats) { if (camPos) { const dx = b.x - camPos.x, dz = b.z - camPos.z; if (dx * dx + dz * dz > maxD2) continue; } const afloat = tide > b.ground + 0.5, y = afloat ? tide - 0.05 + Math.sin(t * 0.9 + b.ph) * 0.07 : b.ground + 0.15; E.set(afloat ? Math.sin(t * 0.7 + b.ph) * 0.022 : 0.02, b.ry, afloat ? Math.sin(t * 0.83 + b.ph * 1.7) * 0.035 : 0.12 * Math.sign(Math.sin(b.ph * 5))); this._setDyn(b, M.compose(v.set(b.x, y, b.z), Q.setFromEuler(E), S)); }
+    for (const g of this.gondolas) { const a = g.a, b = g.b; if (camPos) { const mx = (a[0] + b[0]) * 0.5 - camPos.x, mz = (a[2] + b[2]) * 0.5 - camPos.z, lim = 600 + g.len * 0.5; if (mx * mx + mz * mz > lim * lim) continue; } const w = (t * 2.6 / g.len + g.t) % 1, k = w < 0.5 ? w * 2 : 2 - w * 2, u = k * k * (3 - 2 * k), sag = Math.sin(u * Math.PI) * g.len * 0.035, h = u * (1 - 0); g.x = a[0] + (b[0] - a[0]) * h; g.y = a[1] + (b[1] - a[1]) * h - sag; g.z = a[2] + (b[2] - a[2]) * h; E.set(0, Math.atan2(b[0] - a[0], b[2] - a[2]), Math.sin(t * 0.8 + g.t * 9) * 0.03); this._setDyn(g, M.compose(v.set(g.x, g.y, g.z), Q.setFromEuler(E), S)); }
+    for (const w of this.sails) { if (camPos) { const dx = w.x - camPos.x, dz = w.z - camPos.z; if (dx * dx + dz * dz > maxD2) continue; } matOf(w.x, w.y, w.z, w.ry, w.s, M); this._setDyn(w, M.multiply(T.makeRotationZ(t * w.spd + w.ph))); }
   }
-  update(camera, h) {
-    for (const k in this.scenes) { const S = this.scenes[k]; if (!S.batches) continue; const d = Math.hypot(camera.position.x - S.at[0], camera.position.z - S.at[1]), near = d < (S.isNear ? 470 : 430); S.isNear = near; for (const b of S.near) b.off = !near; for (const b of S.far) b.off = near; }
-    for (const b of this.batches) if (b.off) { b.visible = false; b.stats.draws = b.stats.tris = 0; } else b.update(camera, h);
+  update(camera, h, shadowDirty) {
+    for (const k in this.scenes) { const S = this.scenes[k]; if (!S.batches) continue; const d = Math.hypot(camera.position.x - S.at[0], camera.position.z - S.at[1]), near = d < (S.isNear ? 280 : 240); S.isNear = near; for (const b of S.near) { if (b.off && near) b._dirty = true; b.off = !near; } for (const b of S.far) { if (b.off && !near) b._dirty = true; b.off = near; } }
+    for (const b of this.batches) if (b.off) { b.visible = false; b.stats.draws = b.stats.tris = 0; } else b.update(camera, h, shadowDirty);
   }
   get stats() { return this.batches.reduce((s, b) => { s.draws += b.stats.draws; s.tris += b.stats.tris; s.calls += b.stats.draws ? 1 : 0; return s; }, { draws: 0, tris: 0, calls: 0 }); }
 }

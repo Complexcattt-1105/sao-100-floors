@@ -28,7 +28,10 @@ export function readClips(name) {
   const {joints} = info.skins[0], bind = values(info.skins[0].inverseBindMatrices);
   const skins = nodes.filter(o => o.mesh !== undefined && o.skin !== undefined).flatMap(o => info.meshes[o.mesh].primitives).map(p => {
     const [points, who, how] = ['POSITION','JOINTS_0','WEIGHTS_0'].map(k => values(p.attributes[k]));
-    return points.map((point, i) => ({point, use:who[i].map((j, k) => [j, how[i][k]]).filter(u => u[1] > 0)}));
+    return points.map((point, i) => {
+      const use = who[i].map((j, k) => [j, how[i][k]]).filter(u => u[1] > 0);
+      return {point, use, most:nodes[joints[use.reduce((a, b) => b[1] > a[1] ? b : a)[0]]].name};
+    });
   }).flat();
   const clips = Object.fromEntries((info.animations ?? []).map(a => [a.name, a.channels.map(c => ({...c.target, time:values(a.samplers[c.sampler].input).flat(), v:values(a.samplers[c.sampler].output)}))]));
   // Matrices of all nodes of a clip at t seconds.
@@ -44,17 +47,28 @@ export function readClips(name) {
     const whole = i => done[i] ??= parent[i] < 0 ? compose(...Object.values(own[i])) : times(whole(parent[i]), compose(...Object.values(own[i])));
     return nodes.map((_, i) => whole(i));
   }
-  const index = name => nodes.findIndex(o => o.name === name);
+  const names = joints.map(j => nodes[j].name), place = new Map(nodes.map((o, i) => [o.name, i]).reverse()), index = name => place.get(name) ?? -1;
   return {
-    clips:Object.keys(clips), names:joints.map(j => nodes[j].name), facts:nodes.find(o => o.extras)?.extras, pose,
+    clips:Object.keys(clips), names, facts:nodes.find(o => o.extras)?.extras, pose,
     length:clip => Math.max(...clips[clip].map(c => c.time.at(-1))),
     joint:(world, name) => at(world[index(name)], [0, 0, 0]),
     matrix:(world, name) => world[index(name)],
     // The skin in this pose, or only what hangs mostly on the joints that `by` accepts.
     skin(world, by = () => true) {
       const full = joints.map((j, i) => times(world[j], bind[i]));
-      return skins.filter(s => by(nodes[joints[s.use.reduce((a, b) => b[1] > a[1] ? b : a)[0]]].name)).map(({point, use}) =>
-        use.reduce((sum, [j, w]) => at(full[j], point).map((v, i) => sum[i] + v * w), [0, 0, 0]));
+      const wanted = new Map(names.map(n => [n, by(n)])), out = [];
+      for (const {point, use, most} of skins) {
+        if (!wanted.get(most)) continue;
+        let x = 0, y = 0, z = 0;
+        for (const [j, w] of use) {
+          const m = full[j], [a, b, c] = point;
+          x += (m[0] * a + m[4] * b + m[8] * c + m[12]) * w;
+          y += (m[1] * a + m[5] * b + m[9] * c + m[13]) * w;
+          z += (m[2] * a + m[6] * b + m[10] * c + m[14]) * w;
+        }
+        out.push([x, y, z]);
+      }
+      return out;
     }
   };
 }

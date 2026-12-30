@@ -1,7 +1,8 @@
+import { shared } from './chance.js';
 import {
   T,
   canvas,
-  random,
+  thrift,
   sin,
   cos,
   pi,
@@ -18,7 +19,7 @@ import {
 } from './kit.js';
 import { brass, bronze, limestone, ebony, azur } from './artisan.js';
 import { chestnut } from './joinery.js';
-const rand = random(599);
+const rand = shared('patina', 599);
 const cloth = canvas(1024, (g, n) => {
   for (let j = 0; j < 8; j++) {
     const u = j * 128,
@@ -70,13 +71,10 @@ const clothMat = new T.MeshStandardMaterial({
   emissiveMap: cloth,
   emissive: 0x664321,
 });
-// 棚布以連續曲面生成下垂與捲邊。
-export function valance(parent, b, s, z) {
-  const surface = new T.PlaneGeometry(1, 1, 96, 40),
-    p = surface.attributes.position,
-    uv = surface.attributes.uv;
+// 棚布的曲面。u 沿寬度，v 從牆邊到捲邊。
+export function drape(s, z) {
   const top = s < 0 ? 3.14 : 3.02;
-  function shape(u, v) {
+  return (u, v) => {
     const t = Math.min(1, v / 0.81),
       a = Math.max(0, (v - 0.81) / 0.19) * pi * 1.58;
     const folds = 0.023 * cos(tau * 8 * u) + 0.007 * cos(49 * pi * u + 0.67 * sin(t * 9));
@@ -93,7 +91,14 @@ export function valance(parent, b, s, z) {
       y,
       z - 1.47 + 1.89 * t + 0.134 * sin(a) + 0.14 * u + 0.021 * cos(8 * u),
     ];
-  }
+  };
+}
+// 棚布以連續曲面生成下垂與捲邊。
+export function valance(parent, b, s, z) {
+  const surface = new T.PlaneGeometry(1, 1, 96, 40),
+    p = surface.attributes.position,
+    uv = surface.attributes.uv,
+    shape = drape(s, z);
   for (let k = 0; k < p.count; k++) p.setXYZ(k, ...shape(uv.getX(k), 1 - uv.getY(k)));
   // 開放的布邊加一道有厚度的滾邊。
   for (const u of [0, 1])
@@ -124,12 +129,16 @@ export function valance(parent, b, s, z) {
     b.add(ball, metal, brass, x + (u ? 1 : -1) * s * 0.156, y - 0.026, d - 0.09, 0.032, 0.055, 0.055);
   }
 }
-const slate = new T.BoxGeometry(1, 1, 1, 2, 1, 3);
-for (let j = 0; j < slate.attributes.position.count; j++) {
-  const pos = slate.attributes.position;
-  pos.setY(j, pos.getY(j) + 0.17 * cos(pos.getX(j) * tau) - pos.getZ(j) * 0.16);
-}
-slate.computeVertexNormals();
+// 瓦片沿長邊是直的，畫面上不必分段。分段的那份留給間接光取樣，存檔才對得上。
+const [slate, lean] = [3, 1].map((parts) => {
+  const geo = new T.BoxGeometry(1, 1, 1, 2, 1, parts),
+    pos = geo.attributes.position;
+  for (let j = 0; j < pos.count; j++) pos.setY(j, pos.getY(j) + 0.17 * cos(pos.getX(j) * tau) - pos.getZ(j) * 0.16);
+  geo.computeVertexNormals();
+  geo.computeBoundingSphere();
+  return geo;
+});
+thrift.set(slate.attributes.position, { geo: lean, px: Infinity });
 const terra = [0xb8582e, 0xc57848, 0x9f4925, 0xd0804a, 0xc76e3d, 0xab542e, 0xa25939];
 export function ridges(b, x, h, z, w, id) {
   const columns = Math.ceil(w / 0.38),

@@ -8,6 +8,8 @@ import {
 } from './armour-kit.mjs';
 import { toned, onShell, ringPlate, cusp, cape, folds, leaf, rosette, hands, hilt } from './knight-parts.mjs';
 import { refineFace, neck } from './head.mjs';
+import { retire } from '../core/retire.mjs';
+import { twin } from '../core/twin.mjs';
 import { strands, sway, onHead, SKULL } from './hair.mjs';
 
 const { sin, cos, PI, max, min, abs, pow, sqrt } = Math;
@@ -594,6 +596,7 @@ const onVisor = (A, at) =>
   );
 
 /* ---------- 頭髮 ---------- */
+// L.hair 可以是這裡的名稱，也可以直接給一個 (H, K) 的函式
 const HAIR = {
   // 往後梳、紮成一束的長髮
   tail(H, K) {
@@ -928,7 +931,7 @@ export function newHead(f, env, L, { low = false, eyes = [0.5], seed = 5, wide =
     withDetail(low ? 0.62 : 1, () =>
       toned(STEEL, () => {
         neck(H, { skin: L.face.skin, wide });
-        HAIR[L.hair]?.(
+        (typeof L.hair === 'function' ? L.hair : HAIR[L.hair])?.(
           H,
           strands({
             hair: L.tones[0], shade: L.tones[1],
@@ -983,14 +986,7 @@ export function buildFolk({ env, kind = 'guard', which = 0, low = false, share =
     wide: man ? 1.16 : 1.02,
     band: kind === 'smith' ? '#7d3b34' : null,
   });
-  for (const m of old) {
-    m.removeFromParent();
-    m.geometry.dispose();
-    m.material.dispose();
-  }
-  f.head.removeFromParent();
-  f.head.geometry.dispose();
-  f.head.material.dispose();
+  old.forEach(retire);
   f.meshes = [body];
   if (kind === 'guard') {
     const g = f.sword.group;
@@ -1016,7 +1012,7 @@ export function buildFolk({ env, kind = 'guard', which = 0, low = false, share =
         S.add(put(prim(new THREE.BoxGeometry(0.17, 0.013, 0.017), dim(C.steel, 1.25)), T(0, 0.048, 0)));
         for (const s of [-1, 1]) S.add(put(prim(new THREE.SphereGeometry(0.0105, 8, 6), C.edge), T(s * 0.086, 0.048, 0)));
       });
-    const o = new THREE.Mesh(share?.sword.geometry ?? S.merge(), body.material);
+    const o = new THREE.Mesh(share?.sword.geometry ?? S.merge(), twin(body.material));
     g.add(o);
     f.parts = { sword: o };
   }
@@ -1029,3 +1025,4 @@ export function buildFolk({ env, kind = 'guard', which = 0, low = false, share =
   f.parts = { ...f.parts, body, top };
   return f;
 }
+export { CHEST, STEEL, trousers, boots, hemW, frontHem };

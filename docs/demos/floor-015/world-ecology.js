@@ -16,10 +16,11 @@
  */
 
 import * as THREE from 'three';
-import { causewayDistance, nearDeckEnd } from './world-gorge.js';
+import { causewayDistance, nearDeckEnd, CLIFF_STAIRS } from './world-gorge.js';
 import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
 import { getFloor15Height, extractGlbInstancedAsset, extractFloor15InstancedModel } from './world-assets.js';
 import { dressAsGorgeRock } from './world-scene.js';
+import { coreSwapInstances } from './disc/core-swap.js';
 
 // Deterministic seeded PRNG (Mulberry32) so biome layouts are repeatable & stratified
 function createSeededRng(seed = 15015) {
@@ -119,8 +120,7 @@ function isExcludedPlacement(x, z, allowShore = false) {
   // 5. Main Triple Suspension Cableway Corridor & Stations
   if (Math.abs(z) < 8.5 && Math.abs(x) < 64) return true;
   // 6. Walkable stair ramps
-  if (segDist2D(x, z, -66, -34, -32, -24) < 10.5) return true;
-  if (segDist2D(x, z, 58, 32, 32, 42) < 10.5) return true;
+  for (const r of CLIFF_STAIRS) if (segDist2D(x, z, r.ax, r.az, r.bx, r.bz) < 10.5) return true;
   // 6b. Hut over the rock stair of the sea gate and the track that leads to it
   if (segDist2D(x, z, -50, -118, -69, -124) < 7) return true;
   if (segDist2D(x, z, -34, 56, -54, 56) < 11.5) return true;
@@ -236,26 +236,43 @@ function buildColumnarReefGeo() {
   return mergeParts(parts);
 }
 
+/** Geometry from plain arrays with vertex colours (linear rgb). */
+function colouredGeometry(pos, col, idx) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+/** Bladder wrack left by the tide: forked straps that lie limp over each other, dark at the holdfast, olive at the tips. */
 function buildSeaweedGeo() {
-  const parts = [];
-  for (let i = 0; i < 5; i++) {
-    const ang = (i / 5) * Math.PI * 2;
-    const h = 0.75 + (i % 3) * 0.26;
-    const frond = new THREE.PlaneGeometry(0.22, h, 1, 3);
-    const pos = frond.attributes.position;
-    for (let v = 0; v < pos.count; v++) {
-      const py = pos.getY(v) + h * 0.5;
-      const f = py / h;
-      pos.setX(v, pos.getX(v) * (1.0 - f * 0.65) + Math.sin(f * 5.0) * 0.06);
-      pos.setY(v, py);
-      pos.setZ(v, f * 0.28);
+  const pos = [], col = [], idx = [], rnd = createSeededRng(41);
+  const strap = (x, z, a, len, w, lift, y0, fork) => {
+    const n = 4, base = pos.length / 3, bend = (rnd() - 0.5) * 1.5;
+    let px = x, pz = z;
+    for (let i = 0; i <= n; i++) {
+      const t = i / n, b = a + bend * t, ww = w * (0.55 + 1.1 * t) * (i === n ? 0.35 : 1), y = y0 * (1 - t) + lift * Math.sin(t * Math.PI) + 0.02 + 0.02 * rnd();
+      const c = 0.45 + 0.75 * (fork ? 0.4 + 0.6 * t : t * 0.5);
+      for (const s of [-1, 1]) {
+        pos.push(px - Math.sin(b) * ww * s, y + (s > 0 ? 0.015 : 0), pz + Math.cos(b) * ww * s);
+        col.push(c * 1.05, c, c * 0.72);
+      }
+      if (i < n) {
+        const q = base + i * 2;
+        idx.push(q, q + 1, q + 2, q + 1, q + 3, q + 2);
+        px += Math.cos(b) * len / n;
+        pz += Math.sin(b) * len / n;
+      }
     }
-    frond.rotateY(ang);
-    frond.translate(Math.cos(ang) * 0.16, 0, Math.sin(ang) * 0.16);
-    frond.computeVertexNormals();
-    parts.push(frond);
+    if (!fork) for (const s of [-0.5, 0.45]) strap(px, pz, a + bend + s, len * (0.45 + 0.3 * rnd()), w * 0.8, lift * 0.35, 0.03, true);
+  };
+  for (let i = 0; i < 15; i++) {
+    const a = i / 15 * Math.PI * 2 + rnd() * 0.5;
+    strap(Math.cos(a) * 0.04, Math.sin(a) * 0.04, a, 0.26 + rnd() * 0.30, 0.020 + rnd() * 0.014, 0.03 + rnd() * 0.07, 0.04, false);
   }
-  return mergeParts(parts);
+  return colouredGeometry(pos, col, idx);
 }
 
 function buildShoreCrabGeo() {
@@ -283,24 +300,36 @@ function buildShoreCrabGeo() {
   return mergeParts(parts);
 }
 
+/** Herring gull, wings along +-X so that the vertex shader can flap them; beak towards +Z. */
 function buildSeabirdGeo() {
-  const parts = [];
-  // Sleek gull fuselage
-  const body = new THREE.ConeGeometry(0.14, 0.92, 6);
-  body.rotateX(Math.PI / 2);
-  parts.push(body);
-  // Swept wings along +-X so GPU vertex shader flaps proportional to abs(position.x)
-  [-1, 1].forEach((s) => {
-    const inner = new THREE.BoxGeometry(0.82, 0.04, 0.30);
-    inner.rotateY(s * -0.18);
-    inner.translate(s * 0.42, 0.03, 0.02);
-    const tip = new THREE.ConeGeometry(0.15, 0.72, 4);
-    tip.rotateZ(s * -Math.PI / 2);
-    tip.rotateY(s * -0.28);
-    tip.translate(s * 1.12, 0.01, -0.10);
-    parts.push(inner, tip);
+  const pos = [], col = [], idx = [];
+  const WHITE = [0.86, 0.86, 0.84], GREY = [0.20, 0.225, 0.25], DARK = [0.035, 0.036, 0.04], BEAK = [0.78, 0.50, 0.08];
+  // Body: tail fan, belly, neck, head, beak
+  const rings = [[-0.56, 0.115, 0.010, 0.02, WHITE], [-0.36, 0.070, 0.034, 0.015, WHITE], [-0.16, 0.100, 0.086, 0, WHITE], [0.06, 0.112, 0.105, 0, WHITE],
+    [0.24, 0.080, 0.080, 0.02, WHITE], [0.34, 0.058, 0.062, 0.04, WHITE], [0.42, 0.050, 0.052, 0.045, WHITE], [0.47, 0.022, 0.024, 0.036, BEAK], [0.58, 0.006, 0.008, 0.022, BEAK]];
+  const N = 8;
+  rings.forEach(([z, w, h, y, c], r) => {
+    for (let i = 0; i < N; i++) {
+      const a = i / N * Math.PI * 2;
+      pos.push(Math.cos(a) * w, y + Math.sin(a) * h, z);
+      col.push(...(r > 1 && r < 4 && Math.sin(a) > 0.8 ? GREY : c));
+      if (r) { const p = (r - 1) * N, q = r * N, k = (i + 1) % N; idx.push(p + i, q + i, p + k, p + k, q + i, q + k); }
+    }
   });
-  return mergeParts(parts);
+  // Wings: [span, leading edge z, chord, height, half thickness]
+  const wing = [[0.06, 0.17, 0.30, 0.03, 0.022], [0.32, 0.23, 0.29, 0.075, 0.018], [0.62, 0.25, 0.24, 0.095, 0.012], [0.92, 0.12, 0.19, 0.070, 0.008], [1.18, -0.05, 0.12, 0.040, 0.005], [1.40, -0.24, 0.02, 0.015, 0.002]];
+  for (const s of [-1, 1]) {
+    const base = pos.length / 3;
+    wing.forEach(([x, z, c, y, t], r) => {
+      const top = r > 3 ? DARK : GREY, trail = r > 3 ? DARK : WHITE;
+      for (const [f, h, k] of [[0, 0, r > 3 ? DARK : WHITE], [0.3, t, top], [0.8, t * 0.4, top], [1, -0.012, trail], [0.4, -t * 0.5, r > 4 ? DARK : WHITE]]) { pos.push(x * s, y + h, z - c * f); col.push(...k); }
+      if (r) for (let i = 0; i < 5; i++) {
+        const p = base + (r - 1) * 5 + i, q = base + r * 5 + i, p1 = base + (r - 1) * 5 + (i + 1) % 5, q1 = base + r * 5 + (i + 1) % 5;
+        if (s > 0) idx.push(p, q, p1, p1, q, q1); else idx.push(p, p1, q, p1, q1, q);
+      }
+    });
+  }
+  return colouredGeometry(pos, col, idx);
 }
 
 /* ============================================================================
@@ -481,9 +510,9 @@ export function buildFloor15Ecology(scene, mats, { addCircleCollider = null, flo
   // --------------------------------------------------------------------------
   const reflectedDetails = [];
   const seaweedMat = applyWindShader(
-    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.34, metalness: 0.08, side: THREE.DoubleSide }),
+    new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.42, metalness: 0, side: THREE.DoubleSide }),
     windUniforms,
-    { bendStrength: 0.52, flutterStrength: 0.18, heightScale: 1.0, key: 'seaweed' }
+    { bendStrength: 0.03, flutterStrength: 0.02, heightScale: 1.0, key: 'seaweed' }
   );
   const reefMat = new THREE.MeshStandardMaterial({
     map: mats.basalt.map,
@@ -527,7 +556,10 @@ export function buildFloor15Ecology(scene, mats, { addCircleCollider = null, flo
   makeStaticInstanced(new THREE.CylinderGeometry(0.18, 0.28, 3.2, 6), mats.wood, driftwoodList, null, false, true, true);
   if (reefMat?.color) reefMat.color.setHex(0x4c4740);
   const reefFallbackIm = makeStaticInstanced(buildColumnarReefGeo(), reefMat, reefList, [0x78828e, 0x646e7a, 0x86909c, 0x56606b], false, true, true);
-  if (reefList.length > 0) {
+  let _reefGlbStarted = false;
+  const startReefGlb = () => {
+    if (_reefGlbStarted || reefList.length === 0) return;
+    _reefGlbStarted = true;
     extractFloor15InstancedModel('basalt_reef_cluster.glb', {
       targetHeight: 2.0,
       sinkY: 0.14,
@@ -539,10 +571,11 @@ export function buildFloor15Ecology(scene, mats, { addCircleCollider = null, flo
       const reefIm = makeStaticInstanced(asset.geometry, asset.material, reefList, null, false, true, true);
       if (reefIm && reefFallbackIm) {
         reefFallbackIm.visible = false;
+        coreSwapInstances(reefIm, (i, s) => ({ n: i % 2 ? 'basalt_b' : 'basalt_a', s: s * 0.62, ry: i * 1.1 }));
       }
     }).catch(() => {});
-  }
-  const seaweedIm = makeStaticInstanced(buildSeaweedGeo(), seaweedMat, seaweedList, [0x2c3b26, 0x3a4a2c, 0x27331f, 0x4a5232], false, false, true);
+  };
+  const seaweedIm = makeStaticInstanced(buildSeaweedGeo(), seaweedMat, seaweedList, [0x2c2b18, 0x37301a, 0x262a18, 0x403019], false, false, true);
   if (seaweedIm) reflectedDetails.push(seaweedIm);
 
   // --------------------------------------------------------------------------
@@ -592,8 +625,11 @@ export function buildFloor15Ecology(scene, mats, { addCircleCollider = null, flo
   crabIm.userData.skipBloomOcclusion = true;
   scene.add(crabIm);
 
-  // Upgrade Intertidal Shore Crabs from procedural fallback to Cycles-baked tidal_shore_crab_baked.glb InstancedMesh (uv1 aoMap)
-  if (placedCrabs > 0) {
+  // Upgrade Intertidal Shore Crabs from procedural fallback to Cycles-baked tidal_shore_crab_baked.glb when visible or post-boot idle
+  let _crabGlbStarted = false;
+  const startCrabGlb = () => {
+    if (_crabGlbStarted || placedCrabs <= 0) return;
+    _crabGlbStarted = true;
     extractGlbInstancedAsset('tidal_shore_crab_baked.glb', {
       targetHeight: 0.45,
       sinkY: 0.02,
@@ -616,7 +652,7 @@ export function buildFloor15Ecology(scene, mats, { addCircleCollider = null, flo
       oldGeo.dispose();
       oldMat.dispose();
     }).catch(() => {});
-  }
+  };
 
   // --------------------------------------------------------------------------
   // 4. SOARING COASTAL SEABIRDS (22 BIRDS — 1 InstancedMesh + GPU Wing Flap!)
@@ -652,8 +688,8 @@ export function buildFloor15Ecology(scene, mats, { addCircleCollider = null, flo
     }
   }
 
-  const birdMat = new THREE.MeshStandardMaterial({ color: 0xeaf1f7, roughness: 0.64, metalness: 0.04 });
-  birdMat.customProgramCacheKey = () => 'floor015-seabird-flap-v1';
+  const birdMat = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.7, metalness: 0 });
+  birdMat.customProgramCacheKey = () => 'floor015-seabird-flap-v2';
   birdMat.onBeforeCompile = (shader) => {
     shader.uniforms.uBirdTime = windUniforms.uTime;
     shader.vertexShader = shader.vertexShader
@@ -766,11 +802,16 @@ export function buildFloor15Ecology(scene, mats, { addCircleCollider = null, flo
     sprayUniforms.uCenter.value.copy(playerPos);
     sprayUniforms.uOpacity.value = Math.min(0.55, 0.22 + fenFactor * 0.22 + surgeFactor * 0.14 + Math.max(0, (windSpeed - 8) * 0.02));
 
+    // Defer off-spawn low-tide GLB upgrades until player/cam descends or post-boot idle
+    if (!_reefGlbStarted && (elapsed >= 2.5 || playerPos.y < 18 || camY < 22)) startReefGlb();
+
     // Hide 0.45m low-tide crabs while high up on town plateaus (saves ~108k tris & 1 DC!)
     if (playerPos.y > 16 && camY > 20) {
       crabIm.visible = false;
+      if (!_crabGlbStarted && elapsed >= 4.0) startCrabGlb();
     } else {
       crabIm.visible = true;
+      if (!_crabGlbStarted) startCrabGlb();
       // Update Intertidal Shore Crabs (sideways scuttling, gracefully submerged during High Tide!)
       for (let i = 0; i < placedCrabs; i++) {
         const cy = crabBaseY[i];

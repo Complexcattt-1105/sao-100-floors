@@ -1,6 +1,7 @@
 // 小地圖、全層地圖、節點發現與傳送、搖桿
 import { FLOOR, NODES, LAKE, RIDGE, ROUTE, rng, inDisc, signedDist } from './data.js';
 import { HudLayout } from './hud-layout.js';
+import { wayTo } from './goals.js';
 
 const SCALE = 0.5; // px / m
 const SIZE = Math.ceil(FLOOR.radius * 2 * SCALE) + 20;
@@ -37,13 +38,21 @@ export function paintFloorMap() {
 }
 
 const KEY = 'f085.discovered';
-export function loadDiscovered() {
-  try { return new Set(JSON.parse(localStorage.getItem(KEY) || '["nidrat"]')); } catch { return new Set(['nidrat']); }
+export function loadDiscovered(store) {
+  try { return new Set(JSON.parse(store?.getItem(KEY) || '["nidrat"]')); } catch { return new Set(['nidrat']); }
 }
-export function saveDiscovered(set) { try { localStorage.setItem(KEY, JSON.stringify([...set])); } catch {} }
+export function saveDiscovered(set, store) { store?.setItem(KEY, JSON.stringify([...set])); }
+
+const GOLD = '#ffd24a', BLUE = '#58c4ff';
+// 目標的菱形：黃是主線、藍是支線
+function diamond(g, x, y, r, side) {
+  g.beginPath(); g.moveTo(x, y - r); g.lineTo(x + r * 0.72, y); g.lineTo(x, y + r); g.lineTo(x - r * 0.72, y); g.closePath();
+  g.fillStyle = side ? BLUE : GOLD; g.fill(); g.lineWidth = 2.5; g.strokeStyle = '#0b2530'; g.stroke();
+}
 
 export class Hud {
-  constructor({ onTravel }) {
+  constructor({ onTravel, store = null }) {
+    this.store = store;
     this.base = paintFloorMap();
     this.mini = document.getElementById('minimapCanvas');
     this.mg = this.mini.getContext('2d');
@@ -53,7 +62,7 @@ export class Hud {
     this.zone = document.getElementById('zone');
     this.coords = document.getElementById('coords');
     this.toast = document.getElementById('toast');
-    this.discovered = loadDiscovered();
+    this.discovered = loadDiscovered(store);
     this.onTravel = onTravel;
     this.lastZone = null;
     this.layout = new HudLayout();
@@ -63,7 +72,7 @@ export class Hud {
   }
   discover(id) {
     if (this.discovered.has(id)) return false;
-    this.discovered.add(id); saveDiscovered(this.discovered);
+    this.discovered.add(id); saveDiscovered(this.discovered, this.store);
     const n = NODES.find((m) => m.id === id);
     this.flash(`發現　${n.n}．${n.name}`);
     return true;
@@ -94,6 +103,12 @@ export class Hud {
       const w = g.measureText(label).width + 10;
       g.fillRect(x + 16, y - 11, w, 22);
       g.fillStyle = '#1e3a34'; g.fillText(label, x + 21, y + 1);
+    }
+    for (const q of this.goals?.() ?? []) {
+      const [x, y] = toPx(q.x, q.y), t = q.side ? '支線' : '目標';
+      diamond(g, x, y - 16, 13, q.side);
+      g.font = 'bold 15px system-ui, sans-serif'; g.textAlign = 'right'; g.textBaseline = 'middle'; const w = g.measureText(t).width + 10;
+      g.fillStyle = q.side ? BLUE : GOLD; g.fillRect(x - 14 - w, y - 27, w, 22); g.fillStyle = '#0b2530'; g.fillText(t, x - 19, y - 16);
     }
     if (this.player) {
       const [x, y] = toPx(this.player.x, this.player.y);
@@ -135,6 +150,11 @@ export class Hud {
       g.beginPath(); g.arc(dx, dy, 9, 0, 7); g.fillStyle = q.color; g.fill(); g.lineWidth = 2; g.strokeStyle = '#0b2530'; g.stroke();
       g.font = 'bold 11px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineWidth = 3; g.strokeStyle = 'rgba(11,37,48,.85)'; g.strokeText(q.ch, dx, dy + 1); g.fillStyle = '#fff'; g.fillText(q.ch, dx, dy + 1);
     }
+    for (const q of [...(this.goals?.() ?? [])].reverse()) { // 看得到的地方畫在原位；看不到的畫在邊上，指該走的方向
+      const to = wayTo(p, q), [x, y] = toPx(to.x, to.y); let dx = (x - px) * k, dy = (y - py) * k; const L = Math.hypot(dx, dy), rim = half - 15;
+      if (L > rim) { dx *= rim / L; dy *= rim / L; }
+      diamond(g, half + dx, half + dy, 13, q.side);
+    }
     g.translate(half, half); g.rotate(yaw);
     g.fillStyle = '#1aa0ff'; g.strokeStyle = '#fff'; g.lineWidth = 2;
     g.beginPath(); g.moveTo(0, -9); g.lineTo(6, 7); g.lineTo(0, 3); g.lineTo(-6, 7); g.closePath(); g.fill(); g.stroke();
@@ -147,19 +167,3 @@ export class Hud {
   }
 }
 
-// 觸控搖桿
-export function joystick(el, knob) {
-  const st = { x: 0, y: 0, id: null };
-  const rect = () => el.getBoundingClientRect();
-  const move = (e) => {
-    const r = rect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2, R = r.width / 2;
-    let dx = (e.clientX - cx) / R, dy = (e.clientY - cy) / R; const L = Math.hypot(dx, dy);
-    if (L > 1) { dx /= L; dy /= L; }
-    st.x = dx; st.y = dy; knob.style.transform = `translate(${dx * R * 0.6}px, ${dy * R * 0.6}px)`;
-  };
-  el.addEventListener('pointerdown', (e) => { st.id = e.pointerId; el.setPointerCapture(e.pointerId); move(e); e.stopPropagation(); });
-  el.addEventListener('pointermove', (e) => { if (e.pointerId === st.id) move(e); });
-  const end = (e) => { if (e.pointerId !== st.id) return; st.id = null; st.x = st.y = 0; knob.style.transform = ''; };
-  el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
-  return st;
-}
